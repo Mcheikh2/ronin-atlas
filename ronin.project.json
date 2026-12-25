@@ -12,10 +12,10 @@
   "license": "Apache-2.0",
   "roles": ["Rust engineer", "TypeScript engineer", "Database engineer", "Technical research lead"],
   "status": "alpha",
-  "status_note": "Every required feature exists and was exercised by tests and by captures of two real repositories (excalidraw, Django); indexing and the server were measured. Alpha because it was built, tested and measured on Windows 11 only, the CI workflow has never run, import and call resolution are heuristic, no screen reader was tried, and nobody has reviewed it yet.",
+  "status_note": "Every required feature exists and was exercised by tests and by captures of two real repositories (excalidraw, Django); indexing and the server were measured. An independent review (VERIFICATION.md) reproduced the build, the tests and the benchmarks, and fixed a data-loss bug with --db, a --host bug and four smaller defects. Alpha because it was built, tested and measured on Windows 11 only, the CI workflow has never run, import and call resolution are heuristic, and no screen reader was tried.",
   "working": [
     "repository indexing of TypeScript, TSX, JavaScript, Python, Rust and Go: one fixture repository per language family with exact expected results (crates/atlas-core/tests/fixtures.rs); excalidraw (856 files) and Django (2,986 files) indexed",
-    "abstract syntax tree parsing with tree-sitter: symbols with kind, container, span and flags, imports with bindings, call sites, cyclomatic complexity and nesting (36 unit and extraction tests)",
+    "abstract syntax tree parsing with tree-sitter: symbols with kind, container, span and flags, imports with bindings, call sites, cyclomatic complexity and nesting (37 unit and extraction tests in atlas-core)",
     "import relationships with per-language resolution (relative paths, tsconfig/jsconfig paths and baseUrl, workspace packages, Python import roots, the Rust module tree, Go module paths) and every unresolved import stored with its reason (fixture tests; /api/unresolved and atlas query unresolved in the CLI/API test)",
     "dependency graphs: file graph with type-only and deferred flags; the import network plate (browser test; network.png)",
     "function relationships: call edges with a confidence (local, import, package, inferred), calls in and out per function, symbol-level impact (fixture tests; file survey in file.png)",
@@ -29,9 +29,11 @@
     "change impact analysis of a file or a function, with or without type-only imports, and co-change coupling without imports (fixture tests, CLI/API test, browser test of the type toggle; impact.png)",
     "architecture visualisation: folders as territories sized by code, import routes between them, cycle members marked (browser test; map.png, django-map.png)",
     "interactive exploration in the browser: '/' focuses search, Enter opens a file survey, plates are links, impact type toggle, dead-code confidence filter, evolution month/week switch state (33-check browser test)",
-    "incremental indexing for large repositories: unchanged files not read, unchanged content not parsed, new commits read on their own (incremental test; measured: 233 ms after one edit on excalidraw, 521 ms on Django)",
-    "read-only local server: Host allow-list, GET/HEAD only, CSP and other headers, 400/403/404/405/503 answers, refusal with a message when the port is taken or no index exists (CLI/API test)",
+    "incremental indexing for large repositories: unchanged files not read, unchanged content not parsed, new commits read on their own (incremental tests, including a file held unreadable, which is reported and retried; measured: 233 ms after one edit on excalidraw, 521 ms on Django)",
+    "read-only local server: Host check that serves localhost and IP addresses and refuses other host names (DNS rebinding), GET/HEAD only, CSP and other headers, JSON errors with 400/403/404/405/503, refusal with a message when the port is taken or no index exists (CLI/API test, server unit tests; serve --host 127.0.0.2 and serve --index run by hand in the review)",
     "error recovery: broken source files are counted, not fatal; invalid CLI arguments exit with 2; the UI shows an error for an unknown file and recovers (unit, CLI and browser tests)",
+    "an existing SQLite file that Atlas did not write is refused and left untouched by atlas index --db (unit test; reproduced on 0.1.0, where it lost two tables, and re-checked by hand on the fixed build)",
+    "browser interactions on excalidraw: hover and click on network nodes, keyboard zoom and pan of the map, the evolution week view and its keyboard reading cursor, ?file= links to the map (review captures in docs/screenshots/review-*.png)",
     "accessibility checks: text contrast of every colour on every paper tone at least 4.5:1, accessible names on controls, visible focus outline, keyboard routes (browser test; docs/ACCESSIBILITY.md)",
     "examples/cycle-gate.mjs (fails only on new runtime cycles since a baseline) and examples/tests-to-run.mjs (test files a git range can reach), both run"
   ],
@@ -44,10 +46,9 @@
     "Linux and macOS",
     ".github/workflows/ci.yml (never run)",
     "the /usr/bin/time path of scripts/bench.mjs for Linux and macOS",
-    "atlas serve --index and atlas serve --host (only the defaults were run)",
-    "the CLI options --exclude, --max-file-kb, --max-commits and --jobs with a value through the CLI (the options themselves are covered by library tests; --jobs 0 is tested as a refusal)",
-    "the week view of the evolution plate in the browser (week buckets are tested in the library and the API)",
-    "clicking, hovering and double-clicking nodes in the WebGL graphs; panning and zooming the map with the keyboard or mouse; the evolution chart's keyboard reading cursor",
+    "atlas serve --host 0.0.0.0 reached from another machine (the Host rule it needs is tested with LAN-address Host headers; binding to all interfaces was not run)",
+    "the CLI options --exclude, --max-file-kb and --max-commits with a valid value through the CLI (covered by library tests; a bad --exclude pattern and --jobs 0 are tested as refusals)",
+    "double-clicking graph nodes, panning and zooming the map with the mouse, and hovering or clicking nodes of the cycles graph",
     "the Vite dev server with its /api proxy (npm run dev on port 47129)",
     "screen readers, 200% zoom, narrow windows, forced colours and touch input"
   ],
@@ -56,6 +57,7 @@
     "Dead code is a list of candidates: names built at run time, framework conventions, public API used by other repositories and generated code are invisible to static reading.",
     "JavaScript and TypeScript resolution is heuristic: bundler aliases (webpack, Vite, Babel) are not read, and tsconfig extends is followed only for relative paths.",
     "A top-level import() counts as a load-time import; importlib.import_module, __import__ and computed specifiers are not followed.",
+    "require() inside an immediately invoked function or a UMD wrapper counts as deferred, so cycles through such files are listed apart from runtime cycles.",
     "History comes from git log --no-merges -M: merge commits and the boundary commits of a shallow clone are not counted; co-change ignores commits touching more than 30 files.",
     "The largest repository tried has 2,986 files and 540,000 lines; the browser draws every file and its rendering speed was not measured.",
     "Nodes inside the WebGL graphs cannot be reached with the keyboard (the lists beside them can); no screen reader was tried.",
@@ -76,17 +78,18 @@
   "build": {
     "ran": true,
     "ok": true,
-    "command": "cd ui && npm run build && cd .. && cargo build --release -p atlas-cli",
-    "artifact": "target/release/atlas.exe (copy: ../../builds/ronin-atlas/atlas-0.1.0-windows-x64.exe, 13,053,440 bytes)",
+    "command": "cd ui && npm ci && npm run build && cd .. && cargo build --release",
+    "artifact": "target/release/atlas.exe, 13,059,584 bytes, built from a clean export of the reviewed and fixed tree. The copy in ../../builds/ronin-atlas/atlas-0.1.0-windows-x64.exe (13,053,440 bytes) is the 0.1.0 build from before the review and does not have its fixes.",
     "date": "2026-12-25"
   },
   "tests": {
     "ran": true,
-    "passed": 87,
+    "passed": 90,
     "failed": 0,
     "skipped": 0,
     "command": "cargo test --workspace && (cd ui && npm run e2e)",
     "log": "tests/last-run.txt",
+    "note": "57 Rust tests and 33 browser checks, run by the review on a clean export of the fixed tree and again in the project folder. Before the fixes the same commands gave 54 and 33, all passing.",
     "date": "2026-12-25"
   },
   "screenshots": [
@@ -103,7 +106,13 @@
     { "file": "docs/screenshots/django-cycles.png", "caption": "Plate III for Django: the 35-file runtime cycle of django/db/models with its shortest loop (models/__init__.py and models/base.py), and 15 cycles that close only through imports inside functions or under TYPE_CHECKING.", "kind": "browser", "command": "node \"$RONIN_ROOT/tools/shot-web.mjs\" --url \"http://127.0.0.1:47121/#/cycles\" --out docs/screenshots/django-cycles.png --width 1440 --height 900 --wait-for .plate-title --wait-ms 3500" },
     { "file": "docs/screenshots/cli-index.png", "caption": "atlas index, cold run on excalidraw: counts, imports, cycles, dead code, history and per-phase timings (this run's git phase 6.67 s on the loaded machine).", "kind": "terminal", "command": "node \"$RONIN_ROOT/tools/termshot.mjs\" --out docs/screenshots/cli-index.png --cwd . --title \"atlas index (cold run on excalidraw)\" -- ./target/release/atlas index bench-repos/excalidraw --db target/scratch/term.db" },
     { "file": "docs/screenshots/cli-reindex.png", "caption": "The same command again with nothing changed: 0 files parsed, 856 unchanged, history unchanged, 158 ms in total.", "kind": "terminal", "command": "node \"$RONIN_ROOT/tools/termshot.mjs\" --out docs/screenshots/cli-reindex.png --cwd . --title \"atlas index again, nothing changed\" -- ./target/release/atlas index bench-repos/excalidraw --db target/scratch/term.db" },
-    { "file": "docs/screenshots/cli-query.png", "caption": "atlas query hotspots --limit 2: JSON output for scripts and CI.", "kind": "terminal", "command": "node \"$RONIN_ROOT/tools/termshot.mjs\" --out docs/screenshots/cli-query.png --cwd . --title \"atlas query hotspots (JSON)\" -- ./target/release/atlas query --db target/scratch/term.db hotspots --limit 2" }
+    { "file": "docs/screenshots/cli-query.png", "caption": "atlas query hotspots --limit 2: JSON output for scripts and CI.", "kind": "terminal", "command": "node \"$RONIN_ROOT/tools/termshot.mjs\" --out docs/screenshots/cli-query.png --cwd . --title \"atlas query hotspots (JSON)\" -- ./target/release/atlas query --db target/scratch/term.db hotspots --limit 2" },
+    { "file": "docs/screenshots/review-network-hover.png", "caption": "Review capture: hover on packages/common/src/index.ts, imported by 390 files; its links drawn, the other files faded, a readable set of neighbour labels.", "kind": "browser", "command": "node \"$RONIN_ROOT/tools/shot-web.mjs\" --url \"http://127.0.0.1:47120/#/network\" --steps docs/screenshots/review-steps.json --width 1440 --height 900 --wait-for .plate-title --wait-ms 1000 (against atlas serve bench-repos/excalidraw --db target/review/exc.db --port 47120)" },
+    { "file": "docs/screenshots/review-network-selected.png", "caption": "Review capture: the same file selected by a click; the margin scrolled to the Selected file box (TypeScript, 18 imports, imported by 390).", "kind": "browser", "command": "node \"$RONIN_ROOT/tools/shot-web.mjs\" --url \"http://127.0.0.1:47120/#/network\" --steps docs/screenshots/review-steps.json --width 1440 --height 900 --wait-for .plate-title --wait-ms 1000 (against atlas serve bench-repos/excalidraw --db target/review/exc.db --port 47120)" },
+    { "file": "docs/screenshots/review-map-zoomed.png", "caption": "Review capture: Plate I zoomed and panned with the keyboard (+ + then arrow keys).", "kind": "browser", "command": "node \"$RONIN_ROOT/tools/shot-web.mjs\" --url \"http://127.0.0.1:47120/#/network\" --steps docs/screenshots/review-steps.json --width 1440 --height 900 --wait-for .plate-title --wait-ms 1000 (against atlas serve bench-repos/excalidraw --db target/review/exc.db --port 47120)" },
+    { "file": "docs/screenshots/review-evolution-weeks.png", "caption": "Review capture: Plate V by week, with the keyboard reading cursor on the week of 30 Nov 2026 (12 commits by 3 authors).", "kind": "browser", "command": "node \"$RONIN_ROOT/tools/shot-web.mjs\" --url \"http://127.0.0.1:47120/#/network\" --steps docs/screenshots/review-steps.json --width 1440 --height 900 --wait-for .plate-title --wait-ms 1000 (against atlas serve bench-repos/excalidraw --db target/review/exc.db --port 47120)" },
+    { "file": "docs/screenshots/review-file-calls.png", "caption": "Review capture: the call graph of restore.ts (callers, its own symbols, the symbols it calls), each label shortened to fit its column.", "kind": "browser", "command": "node \"$RONIN_ROOT/tools/shot-web.mjs\" --url \"http://127.0.0.1:47120/#/network\" --steps docs/screenshots/review-steps.json --width 1440 --height 900 --wait-for .plate-title --wait-ms 1000 (against atlas serve bench-repos/excalidraw --db target/review/exc.db --port 47120)" },
+    { "file": "docs/screenshots/review-map-selected.png", "caption": "Review capture: #/map?file=535 selects restore.ts, zooms to its folder and scrolls the margin to its facts.", "kind": "browser", "command": "node \"$RONIN_ROOT/tools/shot-web.mjs\" --url \"http://127.0.0.1:47120/#/network\" --steps docs/screenshots/review-steps.json --width 1440 --height 900 --wait-for .plate-title --wait-ms 1000 (against atlas serve bench-repos/excalidraw --db target/review/exc.db --port 47120)" }
   ],
   "performance": [
     { "metric": "cold index of excalidraw (856 files, 277,266 lines, 1,500 commits), with git history", "value": "3.85 s median (3.41 to 6.58 s)", "method": "scripts/bench.mjs: PowerShell stopwatch around atlas index --json, 5 runs, index deleted before each; release build of commit 9a0af92; Windows 11, Ryzen 9 7900X, machine shared with other builds (CPU load 51-65%)", "date": "2026-12-25" },
@@ -118,8 +127,10 @@
     { "metric": "server start until /api/health answers", "value": "29 ms median (22 to 35) on excalidraw, 30 ms (19 to 36) on Django", "method": "scripts/bench.mjs: atlas serve started 5 times, /api/health polled every 2 ms over loopback", "date": "2026-12-25" },
     { "metric": "API latency", "value": "medians 2.8 to 21.9 ms on excalidraw (/api/files 11.6 ms for 709 KB), 4.1 to 29.8 ms on Django", "method": "20 requests per endpoint in a row with Node fetch, time to last byte; 10 endpoints", "date": "2026-12-25" },
     { "metric": "server peak memory after those requests", "value": "15.5 MB (excalidraw), 15.4 MB (Django)", "method": "PeakWorkingSet64 read after the latency runs", "date": "2026-12-25" },
-    { "metric": "release binary size, UI embedded", "value": "13,053,440 bytes (Windows x64)", "method": "file size of target/release/atlas.exe of the final 0.1.0 build", "date": "2026-12-25" },
-    { "metric": "UI bundle size", "value": "257 KB JavaScript (71 KB gzip), 12.5 KB CSS (3.5 KB gzip), 7 woff2 fonts 131 KB", "method": "vite build output", "date": "2026-12-25" },
+    { "metric": "release binary size, UI embedded", "value": "13,059,584 bytes (Windows x64) after the review fixes; 13,053,440 bytes for 0.1.0 before them", "method": "file size of target/release/atlas.exe", "date": "2026-12-25" },
+    { "metric": "UI bundle size", "value": "257.9 kB JavaScript (71.6 kB gzip), 12.5 kB CSS (3.5 kB gzip), 7 woff2 fonts 131 KB", "method": "vite build output of the fixed tree", "date": "2026-12-25" },
+    { "metric": "review re-run, excalidraw", "value": "cold with git 3.10 s (3.02 to 3.15), --no-git 0.61 s, nothing changed 176 ms, one file edited 177 ms, peak 83.5 MB, server start 30.3 ms, API medians 3.3 to 21.5 ms", "method": "scripts/bench.mjs --runs 3 by the independent review, release build of fb32a59, same machine with 43 to 79% CPU load from other jobs; medians of 3", "date": "2026-12-25" },
+    { "metric": "review re-run, Django", "value": "cold with git 2.32 s (2.24 to 2.41), --no-git 1.80 s, nothing changed 484 ms, one file edited 503 ms, peak 190.4 MB, server start 27.5 ms, API medians 4.3 to 31.1 ms", "method": "scripts/bench.mjs --runs 3 by the independent review, as above", "date": "2026-12-25" },
     { "metric": "browser rendering speed", "value": "not measured", "method": "not measured", "date": "2026-12-25" }
   ],
   "blockers": [],
@@ -131,6 +142,22 @@
     "a faster cold history read (gix) and faster storing of facts on large Python repositories",
     "a screen-reader pass and keyboard access to nodes in the WebGL graphs"
   ],
-  "review": { "verdict": "not reviewed", "by": "", "date": "", "open_issues": [] },
+  "review": {
+    "verdict": "verified-with-issues",
+    "by": "verify agent, wave 1",
+    "date": "2026-12-25",
+    "open_issues": [
+      { "severity": "medium", "issue": "Built and run on Windows 11 only: Linux and macOS never built, and .github/workflows/ci.yml has never run." },
+      { "severity": "medium", "issue": "../../builds/ronin-atlas/atlas-0.1.0-windows-x64.exe is the build from before the review and still has the six fixed defects (including the --db data loss); it was not replaced because the review could edit only the project folder." },
+      { "severity": "low", "issue": "The .mono CSS class (font-size 0.86em) overrides the font-size attribute of every SVG label that uses it in the hotspots, impact and evolution charts, so those labels draw larger than the code intends; fixed only in the call graph." },
+      { "severity": "low", "issue": "Small label collisions remain: the evolution peak label under the keyboard cursor, labels in the map's cycle cluster, indexes.py and lookups.py in the Django cycle ring." },
+      { "severity": "low", "issue": "A re-index with nothing changed still rewrites every derived table (about 0.4 s on Django, 115 to 123 ms of it the graph write)." },
+      { "severity": "low", "issue": "A failed atlas index (for example a bad --exclude pattern) leaves an empty index at the --db path, and creates <repo>/.atlas/ with the default path, because the store is opened before the options are checked." },
+      { "severity": "low", "issue": "atlas index leaves atlas.db-shm and an empty atlas.db-wal next to the index after it exits." },
+      { "severity": "low", "issue": "Four contrast checks in the browser test use hex values copied from style.css instead of reading them, so they can drift." },
+      { "severity": "low", "issue": "DECISIONS.md section 10 cites other projects' benchmarks (DevGraph PR #58, Axignal PR #3, IQVO PR #19) without links; not verified." },
+      { "severity": "low", "issue": "/api/search?q=%00 matches every file and symbol." }
+    ]
+  },
   "updated": "2026-12-25"
 }

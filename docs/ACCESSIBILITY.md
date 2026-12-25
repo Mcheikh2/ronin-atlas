@@ -27,7 +27,9 @@ The contrast check found a real failure during development: the faint text colou
 - Canvas and SVG drawings carry `role="img"` and an `aria-label` that says what they show and where the
   same information is listed.
 - The evolution chart takes keyboard focus; arrow keys move a reading cursor one period at a time
-  (Home, End, Escape). The map pans with the arrow keys and zooms with `+` and `-`.
+  (Home, End, Escape). The map pans with the arrow keys and zooms with `+` and `-`. The independent
+  review drove both from the keyboard in a scripted capture on 2026-12-25 (`review-evolution-weeks.png`,
+  `review-map-zoomed.png` in `docs/screenshots/`); no automated test asserts them.
 - Colour is not the only signal: test files are drawn hollow, cycle members are listed under "Runtime
   cycles", hotspots are ranked in a table.
 - `prefers-reduced-motion: reduce` turns off the CSS transitions.
