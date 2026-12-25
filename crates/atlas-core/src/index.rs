@@ -170,6 +170,9 @@ fn run(repo: &Path, db: &Path, opts: &IndexOptions) -> Result<IndexReport, Index
     let repo = plain_path(
         repo.canonicalize().map_err(|_| discover::DiscoverError::NotADirectory(repo.display().to_string()))?,
     );
+    // Options are checked before the index file (and, for the default path, `<repo>/.atlas/`) is
+    // created: a failed run must not leave an empty index behind.
+    discover::check_options(&repo, &opts.discover)?;
     let mut store = Store::open(db)?;
     let found = discover::discover(&repo, &opts.discover)?;
     t.lap("discover");

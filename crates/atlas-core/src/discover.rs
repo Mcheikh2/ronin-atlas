@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
-use ignore::overrides::OverrideBuilder;
+use ignore::overrides::{Override, OverrideBuilder};
 use ignore::{DirEntry, WalkBuilder, WalkState};
 
 use crate::lang::Lang;
@@ -90,10 +90,8 @@ fn is_minified_name(name: &str) -> bool {
     n.ends_with(".min.js") || n.ends_with(".min.mjs") || n.ends_with(".bundle.js") || n.ends_with("-min.js")
 }
 
-/// Walks `root` and returns its code files sorted by path. The walk runs on several threads: on
-/// Windows most of its time goes to opening each folder and probing it for ignore files, and a
-/// repository such as Django has over 3,000 folders.
-pub fn discover(root: &Path, opts: &DiscoverOptions) -> Result<Discovered, DiscoverError> {
+/// The folder check and the exclude patterns, compiled.
+fn overrides(root: &Path, opts: &DiscoverOptions) -> Result<Override, DiscoverError> {
     if !root.is_dir() {
         return Err(DiscoverError::NotADirectory(root.display().to_string()));
     }
@@ -101,7 +99,21 @@ pub fn discover(root: &Path, opts: &DiscoverOptions) -> Result<Discovered, Disco
     for pat in &opts.exclude {
         overrides.add(&format!("!{pat}")).map_err(|e| DiscoverError::BadPattern(pat.clone(), e.to_string()))?;
     }
-    let overrides = overrides.build().map_err(|e| DiscoverError::BadPattern(opts.exclude.join(","), e.to_string()))?;
+    overrides.build().map_err(|e| DiscoverError::BadPattern(opts.exclude.join(","), e.to_string()))
+}
+
+/// Checks the options without walking: `root` must be a folder and every exclude pattern must
+/// compile. The indexer calls this before it creates the index file, so a typo in `--exclude`
+/// leaves nothing behind.
+pub fn check_options(root: &Path, opts: &DiscoverOptions) -> Result<(), DiscoverError> {
+    overrides(root, opts).map(|_| ())
+}
+
+/// Walks `root` and returns its code files sorted by path. The walk runs on several threads: on
+/// Windows most of its time goes to opening each folder and probing it for ignore files, and a
+/// repository such as Django has over 3,000 folders.
+pub fn discover(root: &Path, opts: &DiscoverOptions) -> Result<Discovered, DiscoverError> {
+    let overrides = overrides(root, opts)?;
 
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
     let walker = WalkBuilder::new(root)
@@ -201,5 +213,17 @@ mod tests {
     fn rejects_missing_directory() {
         let err = discover(Path::new("definitely/not/here"), &DiscoverOptions::default()).unwrap_err();
         assert!(matches!(err, DiscoverError::NotADirectory(_)));
+        let err = check_options(Path::new("definitely/not/here"), &DiscoverOptions::default()).unwrap_err();
+        assert!(matches!(err, DiscoverError::NotADirectory(_)));
+    }
+
+    #[test]
+    fn checks_exclude_patterns_without_walking() {
+        let dir = tempfile::tempdir().unwrap();
+        let ok = DiscoverOptions { exclude: vec!["**/*.py".into(), "docs/".into()], ..DiscoverOptions::default() };
+        assert!(check_options(dir.path(), &ok).is_ok());
+        let bad = DiscoverOptions { exclude: vec!["a[".into()], ..DiscoverOptions::default() };
+        let err = check_options(dir.path(), &bad).unwrap_err();
+        assert!(matches!(&err, DiscoverError::BadPattern(p, _) if p == "a["), "{err}");
     }
 }

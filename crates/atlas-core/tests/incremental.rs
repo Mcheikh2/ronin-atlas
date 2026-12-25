@@ -191,3 +191,25 @@ fn invalid_inputs_are_reported() {
     assert!(atlas_core::query::hotspots(&store, 10).unwrap().files.is_empty());
     assert!(atlas_core::query::timeline(&store, "month").unwrap().periods.is_empty());
 }
+
+#[test]
+fn a_bad_exclude_pattern_creates_no_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    std::fs::write(repo.join("a.py"), "x = 1\n").unwrap();
+    let mut opts = no_git();
+    opts.discover.exclude = vec!["a[".into()];
+
+    // With --db: the run fails before the file exists (0.1.0 left an empty 13-table index here).
+    let db = dir.path().join("out/atlas.db");
+    let err = index_repository(&repo, &db, &opts).unwrap_err();
+    assert!(err.to_string().contains("invalid exclude pattern"), "{err}");
+    assert!(!db.exists(), "an index file was created");
+    assert!(!dir.path().join("out").exists(), "its folder was created");
+
+    // With the default path, <repo>/.atlas/ is not created either.
+    let default_db = atlas_core::index::default_db_path(&repo);
+    assert!(index_repository(&repo, &default_db, &opts).is_err());
+    assert!(!repo.join(".atlas").exists(), "<repo>/.atlas was created");
+}
