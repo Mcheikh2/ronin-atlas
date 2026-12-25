@@ -47,3 +47,28 @@ node "$RONIN_ROOT/tools/shot-web.mjs" --url "http://127.0.0.1:47120/<route>" --o
 | `cli-index.png` | `node "$RONIN_ROOT/tools/termshot.mjs" --out docs/screenshots/cli-index.png --cwd . --title "atlas index (cold run on excalidraw)" -- ./target/release/atlas index bench-repos/excalidraw --db target/scratch/term.db` (after deleting `target/scratch/term.db`) | A cold index: counts, imports, cycles, dead code, history and per-phase timings. This run's git phase took 6.67 s on the loaded machine; the median over 5 runs is 3.15 s (BENCHMARKS.md). |
 | `cli-reindex.png` | same tool, `--title "atlas index again, nothing changed"`, same `atlas index` command run a second time | The incremental path: 0 files parsed, 856 unchanged, history unchanged, 158 ms in total. |
 | `cli-query.png` | same tool, `--title "atlas query hotspots (JSON)"` `-- ./target/release/atlas query --db target/scratch/term.db hotspots --limit 2` | JSON output of a query, for scripts and CI. |
+
+## Review captures
+
+Taken on 2026-12-25 by the independent review (VERIFICATION.md), with the release build of the
+reviewed and fixed tree (UI bundle `index-CmkZXWMF.js` embedded), to check interactions the captures
+above do not show. All six come from one scripted browser session; the steps (mouse moves and
+clicks, key presses, route changes) are in [`review-steps.json`](review-steps.json).
+
+```sh
+./target/release/atlas index bench-repos/excalidraw --db target/review/exc.db
+./target/release/atlas serve bench-repos/excalidraw --db target/review/exc.db --port 47120 &
+node "$RONIN_ROOT/tools/shot-web.mjs" --url "http://127.0.0.1:47120/#/network" \
+  --steps docs/screenshots/review-steps.json --width 1440 --height 900 --wait-for .plate-title --wait-ms 1000
+```
+
+The tool reported no console errors.
+
+| File | Steps | What it shows |
+|---|---|---|
+| `review-network-hover.png` | `#/network`, pointer on `packages/common/src/index.ts` (390 importers) | Hover on the biggest hub: its links drawn, other files faded, and a readable set of neighbour labels (`types.ts`, `i18n.ts`) instead of 390 forced labels on top of each other. |
+| `review-network-selected.png` | click on the same file, pointer moved away | The selection kept after the pointer leaves; the margin has scrolled to the `Selected file` box (TypeScript, 18 imports, imported by 390, links to its survey, impact and map). |
+| `review-map-zoomed.png` | `#/map`, focus on the map, keys `+ + ← ← ↓` | Keyboard zoom and pan of Plate I: `packages/excalidraw` territories on the left, `packages/element` with the runtime cycle in red on the right. |
+| `review-evolution-weeks.png` | `#/evolution?bucket=week`, focus on the chart, `End` then `←` three times | The week view and the keyboard reading cursor: the tooltip for the week of 30 Nov 2026 (12 commits by 3 authors, +52,601 −25,761 lines, 498 files, 80 files first changed). |
+| `review-file-calls.png` | `#/file/535`, the `Calls` chart scrolled into view | The call graph of `restore.ts`: callers in other files, its own symbols, what it calls; every label shortened to fit its column. |
+| `review-map-selected.png` | `#/map?file=535` | A `?file=` link to the map: `restore.ts` selected and its folder `data` zoomed in; the margin has scrolled to the `Selected file` box (1,187 code lines, complexity 282, 9 / 12 imports, 100 commits, type/deferred cycle). |
