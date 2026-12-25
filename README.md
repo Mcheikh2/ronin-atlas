@@ -228,8 +228,8 @@ These are the tool's output, not verified findings. An independent re-run on the
 
 ```sh
 cargo test --workspace     # 66 tests: unit, fixture repositories with exact answers, git history,
-                           # incremental indexing, CLI and HTTP end to end, and a regression test
-                           # for each defect fixed since 0.1.0
+                           # incremental indexing, CLI and HTTP end to end, and regression tests
+                           # for the defects fixed since 0.1.0 that a command can show
 cd ui && npm run e2e       # 36 checks in headless Chrome: every plate, keyboard search, error
                            # recovery, labelled controls, focus outline, colour contrast, label sizes
 ```

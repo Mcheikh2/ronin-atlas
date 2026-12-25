@@ -261,10 +261,12 @@ These were made by the reviewer, not the original builder; VERIFICATION.md has t
 - **SVG labels get their size inline.** `s()` in `ui/src/dom.ts` copies a `font-size` attribute into
   the element's inline style, which beats class rules such as `.mono`. The hotspots, impact and
   evolution charts now draw their labels at the size their placement code assumes (11 units
-  instead of about 12.9 on the hotspots chart), and the screenshots that show them were captured again. This replaces the narrower
-  call-graph fix of section 17.
+  instead of about 12.9 on the hotspots chart), and the screenshots that show them were captured
+  again. This replaces the narrower call-graph fix of section 17.
 - **The browser test reads the palette from `ui/src/style.css`** instead of copies of its hex values,
-  and checks that every SVG label with a `font-size` attribute draws at that size.
+  and checks that every SVG label with a `font-size` attribute draws at that size, in the file
+  survey's call graph and on the hotspots and impact plates. The evolution labels are checked only
+  by captures.
 - **A release is built from a commit.** `scripts/release.mjs` refuses a dirty working tree, exports
   HEAD with `git archive`, builds the UI and the binary in that copy, and maps the Cargo home and the
   copy to `/cargo` and `/atlas` with `--remap-path-prefix`. The 0.1.0 executable carried the builder's

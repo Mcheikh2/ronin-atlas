@@ -1,0 +1,26 @@
+[
+  { "action": "wait-for", "selector": ".plate-title" },
+  { "action": "wait", "ms": 3500 },
+  { "action": "shot", "out": "docs/screenshots/hotspots.png" },
+
+  { "action": "goto", "url": "http://127.0.0.1:47120/#/impact/535" },
+  { "action": "wait-for", "selector": ".plate-title" },
+  { "action": "wait", "ms": 3500 },
+  { "action": "shot", "out": "docs/screenshots/impact.png" },
+
+  { "action": "goto", "url": "http://127.0.0.1:47120/#/evolution" },
+  { "action": "wait-for", "selector": ".plate-title" },
+  { "action": "wait", "ms": 3500 },
+  { "action": "shot", "out": "docs/screenshots/evolution.png" },
+
+  { "action": "goto", "url": "http://127.0.0.1:47120/#/evolution?bucket=week" },
+  { "action": "wait-for", "selector": "[aria-roledescription=chart]" },
+  { "action": "wait", "ms": 1500 },
+  { "action": "eval", "js": "document.querySelector('[aria-roledescription=chart]').focus()" },
+  { "action": "press", "key": "End" },
+  { "action": "press", "key": "ArrowLeft" },
+  { "action": "press", "key": "ArrowLeft" },
+  { "action": "press", "key": "ArrowLeft" },
+  { "action": "wait", "ms": 600 },
+  { "action": "shot", "out": "docs/screenshots/review-evolution-weeks.png" }
+]

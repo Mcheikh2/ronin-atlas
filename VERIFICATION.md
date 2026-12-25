@@ -319,3 +319,190 @@ I started these servers and stopped each one by its process ID:
 
 The test suites stop their own servers. At the end, `netstat -ano` showed nothing listening on ports
 47120 to 47129.
+
+## Wave 2 fixes
+
+Done on 2026-12-25 by the wave-2 fix agent (Rust engineer and release engineer). It could edit only
+this folder and `../../builds/ronin-atlas/`. It started from `cd39fbc`, the review's last commit, and
+worked on the machine described in "Environment". Before every build and test run,
+`bash "$RONIN_ROOT/tools/mem-guard.sh" 3` said "go" (25,882 MB available before the final run).
+
+### What changed
+
+| Commit | Change |
+|---|---|
+| `49c8960` | `atlas index` checks its `--exclude` patterns before it opens the index (`discover::check_options`), so a bad pattern leaves no file at `--db` and creates no `<repo>/.atlas/`. Tests: `checks_exclude_patterns_without_walking`, `a_bad_exclude_pattern_creates_no_index`. |
+| `2f08b16` | The writer switches the index to rollback-journal mode (`PRAGMA journal_mode=DELETE`) when it closes, so `index`, `query` and `serve` leave no `-wal` or `-shm` file behind. Test: `readers_leave_no_wal_files_behind`. |
+| `59a3c24` | Search text that contains a NUL character matches nothing. SQLite's `LIKE` stops reading its pattern at a NUL, which is why `q=%00` matched everything. Test: `search_text_with_a_nul_matches_nothing`. |
+| `e2140e8` | Each SVG label's size is now set as an inline style, which the `.mono` class cannot override, so the hotspots, impact and evolution labels draw at the size the code sets. The browser test reads the palette from `ui/src/style.css` instead of keeping copies, and checks label sizes in the file survey's call graph and on Plates IV and VI (36 checks). The evolution labels are checked by captures only. |
+| `59935a2` | `crates/atlas-cli/tests/regressions.rs`: five program-level tests for defects 1 to 4 and for the three fixes above (failed index, journal files, NUL search). With `ATLAS_BIN` set, these tests, `e2e.rs` and the browser test run against any `atlas.exe`, including a packaged one. |
+| `de2845f` | `THIRD_PARTY_NOTICES.md` now carries the licence texts. Before, it listed packages and their licences (11,000 bytes) but none of the texts. It now has the MIT notices with every copyright line, Apache-2.0, BSD-3-Clause, ISC, Zlib, BSL-1.0, Unicode-3.0, both OFL font licences, and statements for the Rust standard library and SQLite. `node scripts/third-party.mjs --check` fails when the file is stale. |
+| `2d5b711` | `scripts/release.mjs` builds, packages and checks a release from a commit (see "Release" below). `packaging/README.md` is the short README placed in the archive. |
+| `01f6d1a` | Version 0.1.1. `rust-version` raised from 1.85 to 1.90, the highest minimum among the locked dependencies (tree-sitter 0.27.3). Clippy's `collapsible_if` is allowed workspace-wide (DECISIONS.md section 18). DECISIONS.md section 10 now links its sources. CHANGELOG, README and CONTRIBUTING updated. |
+| `1551b1e` | The release script also trims the Cargo home from the `__FILE__` strings in the C code (tree-sitter's asserts): `CFLAGS=/d1trimfile:` on MSVC, `-ffile-prefix-map` elsewhere. |
+| the commit that adds this section | Docs, manifest, STATUS, screenshots and `tests/last-run.txt`. No code. |
+
+### Section 10's issues now
+
+| Issue | Now |
+|---|---|
+| medium: the 0.1.0 executable in `builds/` still has defects 1 to 6 | **fixed**: removed and replaced by `atlas-0.1.1-windows-x64.zip`, built from `1551b1e`; the tests below show the fixes are in it |
+| low: `.mono` overrides the SVG label sizes | **fixed** in `e2140e8` |
+| low: `-shm` and an empty `-wal` left after `atlas index` | **fixed** in `2f08b16` |
+| low: a failed index leaves an empty index or `<repo>/.atlas/` | **fixed** in `49c8960` |
+| low: contrast checks use copied hex values | **fixed** in `e2140e8` |
+| low: DECISIONS.md section 10 cites PRs without links | **fixed** in `01f6d1a`. DevGraph PR #58 and IQVO PR #19 were opened and linked, with what they measured. Axignal PR #3 answers 404, so it is no longer used as evidence. microsoft/simplechat PR #2349, a measured cytoscape.js and sigma comparison with and without a GPU, was added |
+| low: `/api/search?q=%00` matches everything | **fixed** in `59a3c24` |
+| medium: Windows only, CI never run | open |
+| low: label collisions | open. Another one was noted: the hotspots cluster near 100 commits |
+| low: a re-index with nothing changed rewrites every derived table | open |
+| low: `require()` in an IIFE or UMD wrapper counts as deferred | open (a documented limitation, unchanged) |
+
+Wave 2 also found and fixed three problems:
+
+- `rust-version = "1.85"` was lower than the locked dependencies need (`01f6d1a`).
+- The 0.1.0 executable contained the build machine's home folder path 377 times: 369 times as UTF-8 in Rust strings and 8 times as UTF-16 in the C asserts. The 0.1.1 binary contains it 0 times (`2d5b711`, `1551b1e`).
+- The notices had no licence texts (`de2845f`).
+
+### Commands and results
+
+**The issues reproduced before any fix.** These used the review's build, `target/release/atlas.exe`
+(13,059,584 bytes), on a copy of `tests/fixtures/go-mod` in `S=target/w2scratch`.
+
+| Command | Result |
+|---|---|
+| `atlas index $S/go-mod --db $S/a.db --no-git` | exit 0; `a.db-shm` and `a.db-wal` left beside `a.db` |
+| `atlas query --db $S/a.db stats --compact` | exit 0; both files still there |
+| `atlas index $S/go-mod --db $S/b.db --no-git --json`, then a read-only query | no extra file after the index; `b.db-shm` and `b.db-wal` appeared after the query |
+| `atlas index $S/go-mod --db $S/bad.db --exclude 'a[' --no-git` | exit 1, `invalid exclude pattern "a[": error parsing glob '!a[': unclosed character class; missing ']'`, and `bad.db` (110,592 bytes) left behind |
+| `atlas index $S/go-mod --exclude 'a[' --no-git` | exit 1, and `$S/go-mod/.atlas/` created |
+
+**Each fix, with its test failing when the fix is undone.** Each undone fix was restored afterwards.
+
+| Check | Result |
+|---|---|
+| `cargo test -p atlas-core` after the three core fixes | 55 passed |
+| `index.rs` with the `check_options` call removed | `a_bad_exclude_pattern_creates_no_index` failed |
+| `store.rs` with the switch to `DELETE` on close disabled | `readers_leave_no_wal_files_behind` failed: the journal mode stayed `wal` |
+| `query.rs` with the NUL check removed | `search_text_with_a_nul_matches_nothing` failed: `"\0"` matched 13 files and 16 symbols |
+| `cd ui && npm run e2e` with the review's `ui/dist` and build | 34 passed, 2 failed: 18 of 21 Plate IV labels drew at 12.9 px where the code set 11, and 5 of 8 on Plate VI |
+| the same after `npm run build` (`index-D8wjWx4O.js`, 258.02 kB, 71.60 kB gzip) | 36 passed, 0 failed |
+| `--ink-3` in `style.css` changed to `#a59d8f` | the contrast check failed at 1.88:1 (35 passed, 1 failed); `style.css` restored |
+
+**The regression tests against three binaries.** The command was
+`ATLAS_BIN=<exe> cargo test --no-fail-fast -p atlas-cli --test regressions --test e2e`.
+
+| Binary | `e2e.rs` | `regressions.rs` |
+|---|---|---|
+| `atlas-0.1.0-windows-x64.exe`, the stale build (13,053,440 bytes, SHA-256 `c83410ec913ea278...`) | 1 passed, 1 failed: `serve_and_query_the_api` got a plain-text 400, "Failed to deserialize query string: limit: invalid digit found in string" | **0 passed, 5 failed**. A foreign `app.db` was indexed with exit 0 (expected 1). The unreadable file was reported as `parsed=1` with `failed=[]`. Hosts `192.168.1.20` and `127.0.0.2` got 403. Three bad queries got plain-text 400s. `q=%00` matched 13 files and 16 symbols. A failed index created `out/`. `atlas.db-shm` and `atlas.db-wal` were left behind |
+| the review's build (13,059,584 bytes, SHA-256 `4d9132d205863146...`) | 2 passed | 2 passed, 3 failed: the three issues fixed in wave 2 (`out/` created, `-shm` and `-wal` left, `q=%00` matched 13 files and 16 symbols) |
+| `atlas.exe` extracted from the 0.1.1 zip | 2 passed | **5 passed** (run by `release.mjs --test`, below) |
+
+Defects 5 and 6 are in the UI, and two checks show their fixes are in the packaged binary:
+
+- The browser test, run against the extracted binary with `ATLAS_E2E_UI=embedded`, passed 37 checks.
+  One of them confirms that the binary serves the UI built from the commit.
+- The review's six captures were taken again from the extracted binary with `review-steps.json`:
+  - `review-network-hover.png`, `review-network-selected.png` and `review-map-selected.png` are byte
+    for byte the review's files, so the hover labels and the scroll to the `Selected file` box
+    (defect 5) work as they did after the review's fix.
+  - `review-file-calls.png` (defect 6) and `review-map-zoomed.png` differ in 3 and 12 pixels, none by
+    more than 32 of 255 levels. That is anti-aliasing.
+  - `review-evolution-weeks.png` differs in its axis and peak labels, which now draw at 11 units. This
+    is the `.mono` fix.
+
+  The comparison was a pixel count in headless Chrome against the committed files.
+
+**Notices, version and toolchain.**
+
+| Command | Result |
+|---|---|
+| `node scripts/third-party.mjs` | wrote `THIRD_PARTY_NOTICES.md`: 132 crates (117 in the binary), 26 npm packages (6 bundled), 2 font licences, 118 MIT texts (4 worded differently). tree-sitter-typescript 0.23.2 ships no licence file; it is MIT according to its manifest |
+| `node scripts/third-party.mjs --check` | exit 0 |
+| the `rust-version` check that `release.mjs` makes (`cargo metadata --locked`, highest declared minimum), against `Cargo.toml` at `cd39fbc` | `FAIL: rust-version is 1.85 in Cargo.toml, but tree-sitter 0.27.3 needs Rust 1.90` |
+| the same check after the change to 1.90 | ok |
+| `cargo update --workspace --offline` | only the three atlas crates changed in `Cargo.lock` (0.1.1) |
+| `cargo clippy --workspace --all-targets -- -D warnings` right after the change | 23 `collapsible_if` errors in atlas-core: with a minimum of 1.90, clippy proposes let chains. Clean once the lint was allowed |
+| `cargo test --workspace` after the change | 66 passed, 0 failed |
+| a byte scan of the 0.1.0 executable for the home folder path | 369 times as UTF-8 and 8 times as UTF-16LE |
+
+**Release.**
+
+| Command | Result |
+|---|---|
+| `node scripts/release.mjs --out ../../builds/ronin-atlas --test` at `01f6d1a` | **exit 1** at the script's own check, "paths of this machine in atlas.exe: home folder 8, Cargo home 8". These were the UTF-16 `__FILE__` strings in tree-sitter's C asserts. The script stopped before writing the archive, which led to `1551b1e` |
+| the same at `1551b1e` | **exit 0**. 156 files exported. Notices up to date. `cargo build --release --locked -p atlas-cli` took 53.58 s and printed `atlas 0.1.1`. Build-machine paths in the binary: 0 (home, Cargo home, repository, source copy). Zip of 4,079,263 bytes, every file identical after `Expand-Archive`. CLI tests: 8 passed, 0 failed. Browser test: 37 passed, 0 failed. `SHA256SUMS.txt` and `BUILD.txt` written |
+| `sha256sum -c SHA256SUMS.txt` in `builds/ronin-atlas` | `atlas-0.1.1-windows-x64.zip: OK` |
+| `Expand-Archive` into `target/w2scratch/unzip` | 4 files, each with the SHA-256 that `BUILD.txt` gives |
+
+**Run from the extracted folder** (`target/w2scratch/unzip`).
+
+| Command | Result |
+|---|---|
+| `./atlas.exe index ../../../tests/fixtures/ts-app --db app.db`, between two `sha256sum app.db` (`release-foreign-db.png`) | `atlas 0.1.1` refused the file: "app.db is an SQLite database that Ronin Atlas did not write, so it was left untouched; pass another --db (or delete the file if it is an unfinished index)". Exit 1. SHA-256 `ba306b82c19c82d4...` before and after. No journal file. `app.db` is test data written with Node's `node:sqlite`: tables `files`, `meta` and `invoices`, one row each |
+| `./atlas.exe index ../../../bench-repos/excalidraw --db ../idx/atlas.db` (`release-index.png`) | 856 files, 277,266 lines, 6,090 imports (3 unresolved), 4,399 file edges, 13,671 call edges, 1 runtime cycle through 15 files and 7 more cycles, 80 candidates, 28 orphan files, 1,500 commits; git history 2.75 s, 3.27 s in total. `../idx` holds only `atlas.db` |
+| `./atlas.exe query --db ../idx/atlas.db --compact search restore.ts` | `packages/excalidraw/data/restore.ts` is file 535; `../idx` still holds only `atlas.db` |
+| `./atlas.exe serve ../../../bench-repos/excalidraw --db ../idx/atlas.db --port 47120`, then `shot-web.mjs --steps docs/screenshots/wave2-steps.json` | 4 captures, no console errors: `hotspots.png`, `impact.png`, `evolution.png`, `review-evolution-weeks.png` |
+| the same server started again, then `shot-web.mjs --steps docs/screenshots/review-steps.json` | 6 captures, no console errors (compared above). `../idx` still holds only `atlas.db` |
+
+**Full suite** (`tests/last-run.txt`, 2026-12-25 12:32 UTC, code at `1551b1e`).
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all --check` | exit 0 |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | exit 0 |
+| `cargo test --workspace --locked` | **66 passed, 0 failed**: atlas-cli 1 + 2 + 5; atlas-core 39 + 9 + 2 + 5; atlas-server 3 |
+| `node scripts/third-party.mjs --check` | exit 0 |
+| `cargo build --release --locked` | exit 0 |
+| `cd ui && npm run build && npm run e2e` | **36 passed, 0 failed** |
+
+The same file holds the release script's two runs against the extracted binary: 8 CLI tests passed
+and 37 browser checks passed.
+
+### Release artifacts
+
+`../../builds/ronin-atlas/` holds only these files:
+
+- `atlas-0.1.1-windows-x64.zip`: 4,079,263 bytes, SHA-256
+  `b3c838dbec03b4524a370c884ac21e6d6e80363a9d01096a2cd17c053428e384`. It contains `atlas.exe`
+  (13,060,096 bytes, SHA-256 `2be02aa02ce350d7fbfeda05a3959200501078917ec6de43fe85ce1aaa220a79`),
+  `README.md`, `LICENSE` and `THIRD_PARTY_NOTICES.md`.
+- `SHA256SUMS.txt`.
+- `BUILD.txt`: the commit, the date, the command, the toolchain, the hash of each file and the test
+  results.
+
+The 0.1.0 executable and `grammar-check.log`, a wave-1 log that nothing cited, were removed. After
+`1551b1e`, only docs, the manifest, screenshots and the test log changed.
+
+### Processes
+
+- Port 47120: `atlas.exe serve` from the extracted folder, twice.
+  - The first instance (PID 72260) was started inside a backgrounded `source ... && cd ... && ... &`
+    chain. `kill` of that job stopped only the shell, and the server kept running.
+  - I found it with `netstat -ano` and `Get-Process`: its path was the extracted `atlas.exe` in
+    `target/w2scratch/unzip`, started at 13:31:06 local time. It took the `wave2-steps.json`
+    captures, and I then stopped it with `Stop-Process -Id 72260 -Force`.
+  - The second instance (PID 27887) was started directly and stopped with `kill`.
+- The test suites started and stopped their own servers on ports 47121, 47122, 47123, 47127 and 47128.
+- At the end, `netstat -ano` showed nothing listening on ports 47120 to 47129, and no `atlas` process
+  was left.
+
+The scratch folders `target/w2scratch/` and `target/release-work/` were deleted. `target/scratch/`,
+`target/review/` and `target/tmp/` are kept because the sections above cite them.
+
+### Still open
+
+| Severity | Issue |
+|---|---|
+| medium | Built and run on Windows 11 only. Linux and macOS were never built, `.github/workflows/ci.yml` has never run, and `scripts/release.mjs` was run on Windows only. |
+| low | Label collisions: the evolution peak label under the keyboard cursor, the hotspots cluster near 100 commits, the map's cycle cluster, and `indexes.py` and `lookups.py` in the Django cycle ring. |
+| low | A re-index with nothing changed still rewrites every derived table. |
+| low | `require()` inside an IIFE or UMD wrapper counts as deferred (documented in the README). |
+
+Not checked:
+
+- The network and cycle graphs on a machine without a GPU.
+- A Rust older than 1.100.1: 1.90 is the minimum the dependencies declare, not a tested minimum.
+- Running the unsigned binary as a downloaded copy (it needs `vcruntime140.dll`).
+- For the Rust standard library, the notices quote its licence summary (`COPYRIGHT-library.html`)
+  and carry the MIT, Apache-2.0 and Unicode-3.0 texts it names; the file itself is not shipped.

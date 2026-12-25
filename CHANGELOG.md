@@ -15,9 +15,12 @@ VERIFICATION.md), and the first release archive.
   the commit, builds the UI and the binary with the build machine's paths mapped out of it, checks
   them, writes `SHA256SUMS.txt` and `BUILD.txt`, and with `--test` runs the CLI and browser tests
   against the extracted binary.
-- Program-level regression tests (`crates/atlas-cli/tests/regressions.rs`), one for each defect fixed
-  since 0.1.0. They and the end-to-end tests take `ATLAS_BIN=<path>` to test any build of `atlas`;
-  the browser test also takes `ATLAS_E2E_UI=embedded` to test the UI built into the binary.
+- Program-level regression tests (`crates/atlas-cli/tests/regressions.rs`) for the defects fixed since
+  0.1.0 that show outside the browser: the foreign database, unreadable files, the `Host` check and
+  JSON errors, failed indexes, journal files and NUL search text. The two UI fixes are covered by the
+  browser test and by captures. The regression and end-to-end tests take `ATLAS_BIN=<path>` to test
+  any build of `atlas`; the browser test also takes `ATLAS_E2E_UI=embedded` to test the UI built
+  into the binary.
 - THIRD_PARTY_NOTICES.md quotes the licence texts of everything built into the binary (MIT,
   Apache-2.0, BSD-3-Clause, ISC, Zlib, BSL-1.0, Unicode-3.0, the two OFL font licences) and says
   which crates are linked into it; `node scripts/third-party.mjs --check` says whether it is current.
@@ -27,7 +30,8 @@ VERIFICATION.md), and the first release archive.
 - `rust-version` is 1.90, not 1.85: tree-sitter 0.27.3 declares 1.90, so older compilers could never
   build the locked dependencies.
 - The browser test reads the palette from `ui/src/style.css` instead of copies of its hex values, and
-  checks the drawn size of every SVG label (36 checks).
+  checks the drawn size of every SVG label in the call graph and on the hotspots and impact plates
+  (36 checks).
 
 ### Fixed
 
