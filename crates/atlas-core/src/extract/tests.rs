@@ -338,3 +338,24 @@ interface Local { a: number }
     assert!(!draw.has(flags::OBJECT_MEMBER) && !draw.has(flags::AMBIENT));
     assert!(!sym(&f, "Local").has(flags::AMBIENT));
 }
+
+#[test]
+fn python_imports_that_do_not_run_at_load() {
+    let src = "from typing import TYPE_CHECKING\nimport typing\n\nif TYPE_CHECKING:\n    from shop.cart import Cart\nelse:\n    import json\n\nif typing.TYPE_CHECKING:\n    import decimal\n\ntry:\n    import ujson\nexcept ImportError:\n    ujson = None\n\n\ndef total(cart):\n    from shop.discounts import apply\n    return apply(cart)\n\n\nclass Report:\n    import csv\n\n    def render(self):\n        import io\n        return io\n";
+    let f = facts(Lang::Python, "shop/pricing.py", src);
+    let flags: Vec<(&str, bool, bool)> = f.imports.iter().map(|i| (i.spec.as_str(), i.type_only, i.deferred)).collect();
+    assert_eq!(
+        flags,
+        vec![
+            ("typing", false, false),
+            ("typing", false, false),
+            ("shop.cart", true, false),
+            ("json", false, false),
+            ("decimal", true, false),
+            ("ujson", false, false),
+            ("shop.discounts", false, true),
+            ("csv", false, false),
+            ("io", false, true),
+        ]
+    );
+}

@@ -66,6 +66,7 @@ pub struct Overview {
     pub imports: ImportCounts,
     pub runtime_cycles: i64,
     pub files_in_runtime_cycles: i64,
+    /// Cycles that close only through type-only or deferred imports.
     pub cycles_with_type_imports: i64,
     pub dead_candidates: i64,
     pub dead_high: i64,
@@ -235,10 +236,12 @@ pub struct FileEdgeOut {
     pub t: i64,
     pub imports: i64,
     pub type_only: bool,
+    /// No import behind the edge runs when the file loads (type-only, or inside a Python function).
+    pub deferred: bool,
     pub calls: i64,
-    /// Both ends sit in the same runtime cycle.
+    /// Both ends sit in the same runtime cycle and the edge runs at load time, so it is part of it.
     pub cycle: bool,
-    /// Both ends sit in the same cycle once type-only imports count.
+    /// Both ends sit in the same cycle once type-only and deferred imports count.
     pub cycle_all: bool,
 }
 
@@ -252,8 +255,8 @@ pub fn file_graph(store: &Store) -> Result<FileGraph> {
     let nodes = files(store)?;
     let mut stmt = store.conn().prepare(
         "SELECT e.src, e.dst, e.imports, e.type_only, e.calls,
-                IFNULL(ma.cycle_runtime = mb.cycle_runtime, 0),
-                IFNULL(ma.cycle_all = mb.cycle_all, 0)
+                IFNULL(ma.cycle_runtime = mb.cycle_runtime, 0) AND NOT e.deferred,
+                IFNULL(ma.cycle_all = mb.cycle_all, 0), e.deferred
          FROM file_edges e JOIN file_metrics ma ON ma.file_id = e.src JOIN file_metrics mb ON mb.file_id = e.dst",
     )?;
     let edges = stmt
@@ -263,6 +266,7 @@ pub fn file_graph(store: &Store) -> Result<FileGraph> {
                 t: r.get(1)?,
                 imports: r.get(2)?,
                 type_only: r.get(3)?,
+                deferred: r.get(7)?,
                 calls: r.get(4)?,
                 cycle: r.get(5)?,
                 cycle_all: r.get(6)?,
@@ -351,6 +355,8 @@ pub struct ImportOut {
     pub type_only: bool,
     /// TypeScript drops this import because none of its names is used as a value.
     pub elided: bool,
+    /// Python: inside a function, so it runs only when the function is called.
+    pub deferred: bool,
     pub reexport: bool,
     pub status: String,
     pub detail: Option<String>,
@@ -362,6 +368,8 @@ pub struct Importer {
     pub file: FileRef,
     pub imports: i64,
     pub type_only: bool,
+    /// None of its imports of this file runs when it loads.
+    pub deferred: bool,
     pub calls: i64,
 }
 
@@ -483,7 +491,7 @@ pub fn file_detail(store: &Store, id: i64) -> Result<Option<FileDetail>> {
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
 
-    let mut stmt = c.prepare("SELECT line, spec, kind, type_only, reexport, status, detail, targets, elided FROM imports WHERE file_id = ?1 ORDER BY ord")?;
+    let mut stmt = c.prepare("SELECT line, spec, kind, type_only, reexport, status, detail, targets, elided, deferred FROM imports WHERE file_id = ?1 ORDER BY ord")?;
     let imports = stmt
         .query_map([id], |r| {
             let targets: Option<String> = r.get(7)?;
@@ -494,6 +502,7 @@ pub fn file_detail(store: &Store, id: i64) -> Result<Option<FileDetail>> {
                 kind: r.get(2)?,
                 type_only: r.get(3)?,
                 elided: r.get(8)?,
+                deferred: r.get(9)?,
                 reexport: r.get(4)?,
                 status: r.get(5)?,
                 detail: r.get(6)?,
@@ -502,11 +511,11 @@ pub fn file_detail(store: &Store, id: i64) -> Result<Option<FileDetail>> {
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
 
-    let mut stmt = c.prepare("SELECT src, imports, type_only, calls FROM file_edges WHERE dst = ?1 ORDER BY src")?;
+    let mut stmt = c.prepare("SELECT src, imports, type_only, calls, deferred FROM file_edges WHERE dst = ?1 ORDER BY src")?;
     let imported_by = stmt
         .query_map([id], |r| {
             let src: i64 = r.get(0)?;
-            Ok(Importer { file: FileRef { id: src, path: paths.get(&src).cloned().unwrap_or_default() }, imports: r.get(1)?, type_only: r.get(2)?, calls: r.get(3)? })
+            Ok(Importer { file: FileRef { id: src, path: paths.get(&src).cloned().unwrap_or_default() }, imports: r.get(1)?, type_only: r.get(2)?, deferred: r.get(4)?, calls: r.get(3)? })
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
 

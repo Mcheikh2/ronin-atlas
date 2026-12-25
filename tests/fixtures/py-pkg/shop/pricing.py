@@ -1,4 +1,9 @@
+from typing import TYPE_CHECKING
+
 from shop.discounts import apply_discount
+
+if TYPE_CHECKING:
+    from shop.cart import Cart
 
 
 def total(items):

@@ -168,6 +168,41 @@ fn assignment(w: &mut Walker<'_>, node: Node<'_>) {
     w.add_symbol(node, name, SymbolKind::Variable, exported, 0);
 }
 
+/// Is the import inside a function body, so that it runs only when the function is called?
+fn in_function(node: Node<'_>) -> bool {
+    let mut n = node.parent();
+    while let Some(p) = n {
+        if matches!(p.kind(), "function_definition" | "lambda") {
+            return true;
+        }
+        n = p.parent();
+    }
+    false
+}
+
+/// Is the import guarded by `if TYPE_CHECKING:` (or `typing.TYPE_CHECKING`), so that it never runs?
+fn under_type_checking(w: &Walker<'_>, node: Node<'_>) -> bool {
+    let mut child = node;
+    let mut n = node.parent();
+    while let Some(p) = n {
+        if p.kind() == "if_statement" && p.child_by_field_name("consequence").is_some_and(|c| c.id() == child.id()) {
+            let cond = w.field_text(p, "condition").map(str::trim);
+            if matches!(cond, Some("TYPE_CHECKING" | "typing.TYPE_CHECKING")) {
+                return true;
+            }
+        }
+        child = p;
+        n = p.parent();
+    }
+    false
+}
+
+/// Marks when an import runs: never (type checking only), later (inside a function) or at load.
+fn place(w: &Walker<'_>, node: Node<'_>, imp: &mut Import) {
+    imp.type_only = under_type_checking(w, node);
+    imp.deferred = !imp.type_only && in_function(node);
+}
+
 fn import_statement(w: &mut Walker<'_>, node: Node<'_>) {
     let mut c = node.walk();
     let line = Walker::line(node);
@@ -178,12 +213,14 @@ fn import_statement(w: &mut Walker<'_>, node: Node<'_>) {
                 let spec = w.text(n);
                 let mut imp = Import::new(spec, ImportKind::Python, line);
                 imp.namespace = Some(spec.to_string());
+                place(w, node, &mut imp);
                 w.facts.imports.push(imp);
             }
             "aliased_import" => {
                 let (Some(name), Some(alias)) = (w.field_text(n, "name"), w.field_text(n, "alias")) else { continue };
                 let mut imp = Import::new(name, ImportKind::Python, line);
                 imp.namespace = Some(alias.to_string());
+                place(w, node, &mut imp);
                 w.facts.imports.push(imp);
             }
             _ => {}
@@ -222,5 +259,6 @@ fn import_from(w: &mut Walker<'_>, node: Node<'_>) {
     if child_of_kind(node, "wildcard_import").is_some() {
         imp.wildcard = true;
     }
+    place(w, node, &mut imp);
     w.facts.imports.push(imp);
 }

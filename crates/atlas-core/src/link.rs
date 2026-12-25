@@ -59,6 +59,9 @@ pub struct FileEdge {
     pub imports: u32,
     /// Every import behind it is `import type` (erased at runtime).
     pub type_only: bool,
+    /// No import behind it runs when the file loads: each one is erased or sits inside a function
+    /// (Python). Such an edge counts for change impact but cannot close a runtime cycle.
+    pub deferred: bool,
     /// Call sites resolved along it (local, import or package confidence).
     pub calls: u32,
 }
@@ -512,9 +515,12 @@ pub fn link(layout: &Layout, facts: &[&FileFacts]) -> Linked {
                 targets.clone()
             };
             for t in chosen.into_iter().filter(|&t| t != file) {
-                let e = file_edges.entry((file, t)).or_insert(FileEdge { src: file, dst: t, imports: 0, type_only: true, calls: 0 });
+                let e = file_edges
+                    .entry((file, t))
+                    .or_insert(FileEdge { src: file, dst: t, imports: 0, type_only: true, deferred: true, calls: 0 });
                 e.imports += 1;
                 e.type_only &= erased[file as usize][k];
+                e.deferred &= erased[file as usize][k] || imp.deferred;
             }
         }
     }
@@ -524,7 +530,7 @@ pub fn link(layout: &Layout, facts: &[&FileFacts]) -> Linked {
             && layout.lang(dst) == Lang::Go
             && dirname(layout.path(dst)) == dirname(layout.path(src));
         if same_package {
-            file_edges.entry((src, dst)).or_insert(FileEdge { src, dst, imports: 0, type_only: false, calls: 0 });
+            file_edges.entry((src, dst)).or_insert(FileEdge { src, dst, imports: 0, type_only: false, deferred: false, calls: 0 });
         }
     }
     for ((src, dst), n) in &calls_between {

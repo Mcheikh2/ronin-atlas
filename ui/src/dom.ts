@@ -93,10 +93,13 @@ export const LANG_NAMES: Record<string, string> = {
 };
 
 /** The file name, with its folder when the name alone says little (`index.ts`, `App.tsx`). */
+/** File names that many folders share: shown with their folder so that two of them can be told apart. */
+const COMMON_NAMES = /^(index|main|mod|lib|types|utils|constants|App|__init__|__main__|base|models|views|helpers|common|config|settings)\./;
+
 export function shortName(path: string): string {
   const base = basename(path);
   const parent = basename(dirname(path));
-  return /^(index|main|mod|lib|types|utils|constants|App)\./.test(base) && parent ? `${parent}/${base}` : base;
+  return COMMON_NAMES.test(base) && parent ? `${parent}/${base}` : base;
 }
 
 /** A path that may break after each slash rather than inside a name. */

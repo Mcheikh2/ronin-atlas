@@ -3,10 +3,11 @@
 //! import resolvers need (tsconfig, package.json, Cargo.toml, go.mod, pyproject).
 
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
-use ignore::WalkBuilder;
 use ignore::overrides::OverrideBuilder;
+use ignore::{DirEntry, WalkBuilder, WalkState};
 
 use crate::lang::Lang;
 
@@ -89,7 +90,9 @@ fn is_minified_name(name: &str) -> bool {
     n.ends_with(".min.js") || n.ends_with(".min.mjs") || n.ends_with(".bundle.js") || n.ends_with("-min.js")
 }
 
-/// Walks `root` and returns its code files sorted by path.
+/// Walks `root` and returns its code files sorted by path. The walk runs on several threads: on
+/// Windows most of its time goes to opening each folder and probing it for ignore files, and a
+/// repository such as Django has over 3,000 folders.
 pub fn discover(root: &Path, opts: &DiscoverOptions) -> Result<Discovered, DiscoverError> {
     if !root.is_dir() {
         return Err(DiscoverError::NotADirectory(root.display().to_string()));
@@ -102,6 +105,7 @@ pub fn discover(root: &Path, opts: &DiscoverOptions) -> Result<Discovered, Disco
     }
     let overrides = overrides.build().map_err(|e| DiscoverError::BadPattern(opts.exclude.join(","), e.to_string()))?;
 
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
     let walker = WalkBuilder::new(root)
         .hidden(true)
         .git_ignore(true)
@@ -110,40 +114,62 @@ pub fn discover(root: &Path, opts: &DiscoverOptions) -> Result<Discovered, Disco
         .require_git(false)
         .parents(false)
         .overrides(overrides)
+        .threads(threads)
         .filter_entry(|e| {
             let is_dir = e.file_type().is_some_and(|t| t.is_dir());
             !(is_dir && e.depth() > 0 && EXCLUDED_DIRS.contains(&e.file_name().to_string_lossy().as_ref()))
         })
-        .build();
+        .build_parallel();
 
-    let mut out = Discovered::default();
-    for entry in walker.flatten() {
-        if !entry.file_type().is_some_and(|t| t.is_file()) {
-            continue;
-        }
-        let Some(rel) = relative(root, entry.path()) else { continue };
-        let name = entry.file_name().to_string_lossy();
-        if CONFIG_FILES.contains(&name.as_ref()) {
-            out.configs.push(rel.clone());
-        }
-        let Some(lang) = Lang::from_path(&rel) else { continue };
-        let Ok(meta) = entry.metadata() else { continue };
-        if meta.len() > opts.max_file_bytes || is_minified_name(&name) {
-            out.skipped.push(rel);
-            continue;
-        }
-        let mtime_ns = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_nanos() as i64)
-            .unwrap_or(0);
-        out.files.push(SourceFile { path: rel, lang, size: meta.len(), mtime_ns });
-    }
+    let found = Mutex::new(Discovered::default());
+    walker.run(|| {
+        let found = &found;
+        Box::new(move |entry| {
+            if let Ok(entry) = entry {
+                classify(root, &entry, opts.max_file_bytes, found);
+            }
+            WalkState::Continue
+        })
+    });
+    let mut out = found.into_inner().unwrap_or_else(|poisoned| poisoned.into_inner());
     out.files.sort_by(|a, b| a.path.cmp(&b.path));
     out.configs.sort();
     out.skipped.sort();
     Ok(out)
+}
+
+/// Sorts one walked entry into code file, configuration file, skipped file or nothing.
+fn classify(root: &Path, entry: &DirEntry, max_file_bytes: u64, found: &Mutex<Discovered>) {
+    if !entry.file_type().is_some_and(|t| t.is_file()) {
+        return;
+    }
+    let Some(rel) = relative(root, entry.path()) else { return };
+    let name = entry.file_name().to_string_lossy();
+    let is_config = CONFIG_FILES.contains(&name.as_ref());
+    let lang = Lang::from_path(&rel);
+    if !is_config && lang.is_none() {
+        return;
+    }
+    let meta = match lang {
+        Some(_) => entry.metadata().ok(),
+        None => None,
+    };
+    let mut out = found.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if is_config {
+        out.configs.push(rel.clone());
+    }
+    let (Some(lang), Some(meta)) = (lang, meta) else { return };
+    if meta.len() > max_file_bytes || is_minified_name(&name) {
+        out.skipped.push(rel);
+        return;
+    }
+    let mtime_ns = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos() as i64)
+        .unwrap_or(0);
+    out.files.push(SourceFile { path: rel, lang, size: meta.len(), mtime_ns });
 }
 
 #[cfg(test)]

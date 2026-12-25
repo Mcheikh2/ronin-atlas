@@ -13,7 +13,7 @@ use crate::model::FileFacts;
 
 /// Bumped whenever a table or the meaning of a column changes, and whenever extraction changes what
 /// it records (the stored facts of unchanged files are reused, so they must come from the same rules).
-pub const SCHEMA_VERSION: i32 = 3;
+pub const SCHEMA_VERSION: i32 = 4;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS imports (
   kind TEXT NOT NULL,
   type_only INTEGER NOT NULL,
   elided INTEGER NOT NULL,
+  deferred INTEGER NOT NULL,
   reexport INTEGER NOT NULL,
   status TEXT NOT NULL,
   detail TEXT,
@@ -69,6 +70,7 @@ CREATE TABLE IF NOT EXISTS file_edges (
   dst INTEGER NOT NULL,
   imports INTEGER NOT NULL,
   type_only INTEGER NOT NULL,
+  deferred INTEGER NOT NULL,
   calls INTEGER NOT NULL,
   PRIMARY KEY (src, dst)
 ) WITHOUT ROWID;

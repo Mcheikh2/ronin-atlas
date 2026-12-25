@@ -6,7 +6,6 @@
 import { chromium } from "playwright-core";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -65,7 +64,9 @@ for (const [name, color, min] of [
 }
 
 // ---- index the fixture and start the server ----------------------------------------------------------
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-e2e-"));
+// Scratch files stay inside the project (target/ is ignored by git).
+fs.mkdirSync(path.join(root, "target/tmp"), { recursive: true });
+const tmp = fs.mkdtempSync(path.join(root, "target/tmp", "atlas-e2e-"));
 const repo = path.join(tmp, "ts-app");
 fs.cpSync(path.join(root, "tests/fixtures/ts-app"), repo, { recursive: true });
 const db = path.join(tmp, "atlas.db");
@@ -139,7 +140,7 @@ try {
   await plate("#/cycles", "Import cycles");
   const cycleList = await page.locator(".margin").innerText();
   check("cycles plate lists the runtime cycle of 3 files", /Cycle 1\s*·\s*3 files/.test(cycleList), cycleList.split("\n").slice(0, 3).join(" | "));
-  check("cycles plate lists the type-only cycle", cycleList.includes("ONLY THROUGH TYPE IMPORTS") || cycleList.toLowerCase().includes("only through type imports"));
+  check("cycles plate lists the type-only cycle", cycleList.toLowerCase().includes("only through type or deferred imports"));
 
   // IV. Hotspots without history: ranked by complexity alone, and says so.
   await plate("#/hotspots", "Hotspots");

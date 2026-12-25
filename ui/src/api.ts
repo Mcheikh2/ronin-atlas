@@ -57,6 +57,8 @@ export interface FileEdge {
   t: number;
   imports: number;
   type_only: boolean;
+  /** No import behind it runs when the file loads (type-only, or inside a Python function). */
+  deferred: boolean;
   calls: number;
   cycle: boolean;
   cycle_all: boolean;
@@ -99,6 +101,8 @@ export interface ImportOut {
   kind: string;
   type_only: boolean;
   elided: boolean;
+  /** Python: inside a function, so it runs only when the function is called. */
+  deferred: boolean;
   reexport: boolean;
   status: "file" | "external" | "asset" | "unresolved";
   detail: string | null;
@@ -123,7 +127,7 @@ export interface FileDetail {
   file: FileNode;
   symbols: SymbolOut[];
   imports: ImportOut[];
-  imported_by: { file: FileRef; imports: number; type_only: boolean; calls: number }[];
+  imported_by: { file: FileRef; imports: number; type_only: boolean; deferred: boolean; calls: number }[];
   history: FileHistory | null;
   cochange: { path: string; id: number | null; shared: number; degree: number; linked: boolean }[];
   cycle: Cycle | null;

@@ -3,6 +3,8 @@
 
 mod common;
 
+use std::collections::BTreeSet;
+
 use atlas_core::query::{self, ImpactTarget};
 use common::*;
 
@@ -133,19 +135,50 @@ fn python_fixture() {
             edge("shop/discounts.py", "shop/pricing.py"),
             edge("scripts/report.py", "shop/cart.py"),
             edge("tests/test_cart.py", "shop/cart.py"),
+            // `from shop.cart import Cart` inside `audit()`: deferred, not type-only.
+            edge("shop/inventory.py", "shop/cart.py"),
+            // Under `if TYPE_CHECKING:`: never runs.
+            ("shop/pricing.py".to_string(), "shop/cart.py".to_string(), true),
         ])
     );
-    assert_eq!(cycles(&store), set(&[cycle(true, &["shop/discounts.py", "shop/pricing.py"])]));
+    // Only discounts <-> pricing loops at load time; the deferred and the TYPE_CHECKING imports
+    // close a wider loop that never runs as one.
+    assert_eq!(
+        cycles(&store),
+        set(&[
+            cycle(true, &["shop/discounts.py", "shop/pricing.py"]),
+            cycle(false, &["shop/cart.py", "shop/discounts.py", "shop/inventory.py", "shop/pricing.py"]),
+        ])
+    );
+    let g = query::file_graph(&store).unwrap();
+    let (inventory, cart) = (id_of(&store, "shop/inventory.py"), id_of(&store, "shop/cart.py"));
+    let back = g.edges.iter().find(|e| e.s == inventory && e.t == cart).unwrap();
+    assert!(back.deferred && !back.type_only && !back.cycle && back.cycle_all);
+    // A deferred import still runs, so a change to cart.py reaches inventory.py; the type-only
+    // import of pricing.py does not count unless type imports are followed.
+    let reached = |types: bool| -> BTreeSet<String> {
+        query::impact(&store, ImpactTarget::File(cart), types).unwrap().unwrap().affected.into_iter().map(|a| a.file.path).collect()
+    };
+    assert!(reached(false).contains("shop/inventory.py") && !reached(false).contains("shop/pricing.py"));
+    assert!(reached(true).contains("shop/pricing.py"));
     assert_eq!(
         dead(&store),
         set(&[
             d("shop/pricing.py", "_unused_rounding", "high"),
             d("shop/discounts.py", "legacy_discount", "medium"),
             d("shop/cart.py", "fetch_prices", "medium"),
+            d("shop/inventory.py", "audit", "medium"),
         ])
     );
     assert_eq!(orphans(&store), set(&["scripts/report.py".to_string()]));
-    assert_eq!(statuses(&store), set(&[st("shop/cart.py", "requests", "external"), st("shop/inventory.py", "logging", "external")]));
+    assert_eq!(
+        statuses(&store),
+        set(&[
+            st("shop/cart.py", "requests", "external"),
+            st("shop/inventory.py", "logging", "external"),
+            st("shop/pricing.py", "typing", "external"),
+        ])
+    );
 
     // `inventory.reserve(item)` resolves through the module binding of `from . import inventory`.
     let g = query::symbol_graph(&store, id_of(&store, "shop/inventory.py")).unwrap().unwrap();

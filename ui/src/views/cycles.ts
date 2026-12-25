@@ -13,6 +13,11 @@ export async function cyclesView(ov: Overview, selectedId: number | null): Promi
   const margin = h("aside", { class: "margin", "aria-label": "Cycles" });
   const runtime = cycles.filter((c) => c.runtime);
   const typeOnly = cycles.filter((c) => !c.runtime);
+  // What "never runs when a file loads" means depends on the languages of the repository.
+  const langs = new Set(ov.languages.map((l) => l.lang));
+  const ecma = ["typescript", "tsx", "javascript"].some((l) => langs.has(l));
+  const python = langs.has("python");
+  const softKinds = [ecma ? "type imports, which the compiler erases" : null, python ? "Python imports inside functions or under TYPE_CHECKING" : null].filter(Boolean).join(", or ");
   plate.append(
     h(
       "div",
@@ -24,7 +29,7 @@ export async function cyclesView(ov: Overview, selectedId: number | null): Promi
         h(
           "p",
           { class: "lede" },
-          `Files in a cycle import each other in a loop, so none of them can be loaded, tested or moved alone. ${ov.repo_name} has ${plural(runtime.length, "runtime cycle")} through ${plural(ov.files_in_runtime_cycles, "file")}, and ${plural(typeOnly.length, "more cycle")} that exist only through type imports, which the compiler erases.`,
+          `Files in a cycle import each other in a loop, so none of them can be loaded, tested or moved alone. ${ov.repo_name} has ${plural(runtime.length, "runtime cycle")} through ${plural(ov.files_in_runtime_cycles, "file")}, and ${plural(typeOnly.length, "more cycle")} that close only through imports that never run when a file loads${softKinds ? `: ${softKinds}` : ""}.`,
         ),
       ),
     ),
@@ -49,37 +54,44 @@ export async function cyclesView(ov: Overview, selectedId: number | null): Promi
   frame.append(holder, note);
   plate.append(frame);
 
+  // Members sit on a wide ellipse: the shortest loop first, then the rest grouped by folder, so
+  // labels have room and the loop reads as one arc. Very large tangles get a force layout instead.
   const g = new Graph({ type: "directed" });
-  const order = [...loop, ...current.files.map((f) => f.id).filter((id) => !loop.includes(id))];
+  const rest = current.files
+    .filter((f) => !loop.includes(f.id))
+    .sort((a, b) => a.path.localeCompare(b.path))
+    .map((f) => f.id);
+  const order = [...loop, ...rest];
   order.forEach((id, i) => {
     const f = byId.get(id);
     const angle = (i / order.length) * Math.PI * 2 - Math.PI / 2;
     g.addNode(String(id), {
-      label: f ? basename(f.path) : String(id),
-      x: Math.cos(angle) * 100,
+      label: f ? shortName(f.path) : String(id),
+      x: Math.cos(angle) * 240,
       y: Math.sin(angle) * 100,
       size: loop.includes(id) ? 7 : 4 + Math.min(4, Math.sqrt(f?.fan_in ?? 0)),
       color: current.runtime ? OXIDE : INK,
       zIndex: loop.includes(id) ? 2 : 1,
-      forceLabel: order.length <= 40 || loop.includes(id),
+      // Forced labels skip sigma's collision grid: force only the loop, and every label of a small cycle.
+      forceLabel: order.length <= 16 || loop.includes(id),
     });
   });
   const inCount = new Map<number, number>();
   const outCount = new Map<number, number>();
   for (const e of fg.edges) {
     if (!members.has(e.s) || !members.has(e.t)) continue;
-    if (current.runtime && e.type_only) continue;
+    if (current.runtime && (e.type_only || e.deferred)) continue;
     const key = `${e.s}>${e.t}`;
     const onLoop = loopEdges.has(key);
     g.addDirectedEdgeWithKey(key, String(e.s), String(e.t), {
       size: onLoop ? 3 : 0.9,
-      color: onLoop ? (current.runtime ? OXIDE : INK) : e.type_only ? INK_FAINT : current.runtime ? OXIDE_FAINT : INK_FAINT,
+      color: onLoop ? (current.runtime ? OXIDE : INK) : e.deferred ? INK_FAINT : current.runtime ? OXIDE_FAINT : INK_FAINT,
       zIndex: onLoop ? 2 : 0,
     });
     outCount.set(e.s, (outCount.get(e.s) ?? 0) + 1);
     inCount.set(e.t, (inCount.get(e.t) ?? 0) + 1);
   }
-  if (g.order > 6) layout(g, 260);
+  if (g.order > 60) layout(g, 260);
   const renderer = makeRenderer(g, holder, { labelRenderedSizeThreshold: g.order <= 60 ? 0 : 6, labelDensity: 1, stagePadding: 60 });
   renderer.on("doubleClickNode", ({ node, event }) => {
     event.preventSigmaDefault();
@@ -132,15 +144,15 @@ export async function cyclesView(ov: Overview, selectedId: number | null): Promi
     h(
       "section",
       {},
-      h("h2", {}, `Only through type imports \u00b7 ${typeOnly.length}`),
+      h("h2", {}, `Only through type or deferred imports \u00b7 ${typeOnly.length}`),
       typeOnly.length ? h("ul", { class: "list" }, typeOnly.map((c, i) => item(c, runtime.length + i + 1))) : h("p", { class: "muted", style: "margin:0" }, "None."),
     ),
     h(
       "p",
       { class: "note" },
-      "A type-only cycle goes through ",
-      h("code", {}, "import type"),
-      " or through imports whose names are used only as types. It costs nothing at runtime but still ties the files together for readers and tools.",
+      ...(ecma ? ["In TypeScript these cycles go through ", h("code", {}, "import type"), " or through imports whose names are used only as types. "] : []),
+      ...(python ? ["In Python they go through imports placed inside a function or under ", h("code", {}, "if TYPE_CHECKING:"), ". "] : []),
+      "They cost nothing when the files load, but still tie the files together for readers and tools.",
     ),
   );
   return { plate, margin, dispose: () => renderer.kill() };

@@ -16,7 +16,7 @@ export async function fileView(_ov: Overview, id: number): Promise<View> {
     { style: "display:inline-flex;gap:6px;margin-left:10px;vertical-align:4px" },
     h("span", { class: "tag" }, LANG_NAMES[f.lang] ?? f.lang),
     f.test ? h("span", { class: "tag" }, "test") : null,
-    f.cycle != null ? h("span", { class: "tag red" }, "runtime cycle") : f.cycle_all != null ? h("span", { class: "tag" }, "type-only cycle") : null,
+    f.cycle != null ? h("span", { class: "tag red" }, "runtime cycle") : f.cycle_all != null ? h("span", { class: "tag", title: "The loop closes only through type imports or imports inside functions, which do not run when the file loads." }, "type/deferred cycle") : null,
     f.orphan ? h("span", { class: "tag" }, "orphan") : null,
   );
   plate.append(
@@ -66,7 +66,7 @@ export async function fileView(_ov: Overview, id: number): Promise<View> {
       h(
         "div",
         {},
-        h("h2", {}, d.cycle.runtime ? "In a runtime cycle" : "In a type-only cycle"),
+        h("h2", {}, d.cycle.runtime ? "In a runtime cycle" : "In a cycle of type or deferred imports"),
         h("p", { style: "margin:0" }, `With ${plural(d.cycle.size - 1, "other file")}. Shortest loop: `, h("span", { class: "mono" }, [...d.cycle.sample, d.cycle.sample[0]].filter(Boolean).map((x) => shortName(x.path)).join(" \u2192 ")), ". ", h("a", { href: `#/cycles/${d.cycle.id}` }, "See the cycle")),
       ),
     );
@@ -274,6 +274,7 @@ function importsBlock(d: FileDetail): HTMLElement {
             i.status === "asset" ? h("span", { class: "faint", style: "font-size:12px" }, "  asset") : null,
             i.status === "unresolved" ? h("span", { class: "tag", style: "margin-left:6px", title: i.detail ?? "" }, "unresolved") : null,
             i.elided ? h("span", { class: "tag", style: "margin-left:6px", title: "Its names are used only as types; the compiler drops this import." }, "erased") : i.type_only ? h("span", { class: "tag", style: "margin-left:6px" }, "type") : null,
+            i.deferred ? h("span", { class: "tag", style: "margin-left:6px", title: "Inside a function: it runs when the function is first called, not when the file loads." }, "deferred") : null,
           ),
           h("span", { class: "n" }, `line ${i.line}`),
         ),
@@ -294,7 +295,7 @@ function importersBlock(d: FileDetail): HTMLElement {
     h(
       "ul",
       { class: "list" },
-      d.imported_by.slice(0, 60).map((i) => h("li", {}, h("span", {}, fileLink(i.file), i.type_only ? h("span", { class: "tag", style: "margin-left:6px" }, "type") : null), h("span", { class: "n" }, i.calls ? plural(i.calls, "call") : ""))),
+      d.imported_by.slice(0, 60).map((i) => h("li", {}, h("span", {}, fileLink(i.file), i.type_only ? h("span", { class: "tag", style: "margin-left:6px" }, "type") : i.deferred ? h("span", { class: "tag", style: "margin-left:6px" }, "deferred") : null), h("span", { class: "n" }, i.calls ? plural(i.calls, "call") : ""))),
     ),
     d.imported_by.length > 60 ? h("p", { class: "faint", style: "margin:4px 0 0" }, `and ${d.imported_by.length - 60} more`) : null,
     ),

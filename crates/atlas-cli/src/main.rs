@@ -102,7 +102,7 @@ enum Q {
     Stats,
     /// Import cycles, runtime ones first.
     Cycles {
-        /// Leave out cycles that exist only through type-only imports.
+        /// Leave out cycles that exist only through type-only or deferred (inside a Python function) imports.
         #[arg(long)]
         runtime_only: bool,
         /// Exit with status 3 when there is at least one runtime cycle (for CI).
@@ -290,7 +290,7 @@ fn print_report(r: &IndexReport, o: &query::Overview) -> Result<()> {
         cyc = "no runtime cycles".into();
     }
     if r.cycles_with_type_imports > 0 {
-        cyc.push_str(&format!("; {} more with type-only imports", r.cycles_with_type_imports));
+        cyc.push_str(&format!("; {} more only through type-only or deferred imports", r.cycles_with_type_imports));
     }
     row(&mut w, "cycles", cyc)?;
     row(

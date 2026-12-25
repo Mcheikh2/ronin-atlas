@@ -52,7 +52,7 @@ pub struct Analysis {
     pub cycles: Vec<Cycle>,
     /// Per file: id of its runtime cycle, if any.
     pub cycle_runtime: Vec<Option<u32>>,
-    /// Per file: id of its cycle when type-only imports count, if any.
+    /// Per file: id of its cycle when type-only and deferred imports count, if any.
     pub cycle_all: Vec<Option<u32>>,
     pub fan_in: Vec<u32>,
     pub fan_out: Vec<u32>,
@@ -60,10 +60,12 @@ pub struct Analysis {
     pub orphans: Vec<OrphanFile>,
 }
 
-fn file_graph(n: usize, linked: &Linked, include_types: bool) -> DiGraph {
+/// The import graph. `all_imports: false` keeps only the edges that run when a file loads (no
+/// type-only imports, no imports inside Python functions): the graph of runtime cycles.
+fn file_graph(n: usize, linked: &Linked, all_imports: bool) -> DiGraph {
     let mut g = DiGraph::new(n);
     for e in &linked.file_edges {
-        if include_types || !e.type_only {
+        if all_imports || !e.deferred {
             g.add_edge(e.src, e.dst);
         }
     }
@@ -137,7 +139,7 @@ pub fn analyse(layout: &Layout, facts: &[&FileFacts], linked: &Linked) -> Analys
     let mut cycle_runtime = vec![None; n];
     let mut cycle_all = vec![None; n];
     let mut cycles = cycles_of(&runtime, &runtime.tarjan_scc(), true, &mut next_id, &mut cycle_runtime, &HashMap::new());
-    // With type-only imports counted, list only the tangles that differ from a runtime cycle.
+    // With type-only and deferred imports counted, list only the tangles that differ from a runtime cycle.
     let known: HashMap<Vec<u32>, u32> = cycles
         .iter()
         .map(|c| {

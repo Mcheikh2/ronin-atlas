@@ -191,6 +191,11 @@ pub struct Import {
     /// output (unless `verbatimModuleSyntax` keeps it). Set only for plain `import` statements.
     #[serde(default)]
     pub elided: bool,
+    /// Python: inside a function, so it runs when the function is first called rather than when the
+    /// module loads. This is the usual way to break an import cycle: the import still counts for
+    /// change impact, but not for runtime cycles.
+    #[serde(default)]
+    pub deferred: bool,
 }
 
 impl Import {
@@ -204,6 +209,7 @@ impl Import {
             level: 0,
             bindings: Vec::new(),
             elided: false,
+            deferred: false,
             namespace: None,
             wildcard: false,
             scope: Vec::new(),

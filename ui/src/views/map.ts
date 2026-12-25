@@ -467,7 +467,7 @@ export async function mapView(ov: Overview, params: URLSearchParams): Promise<Vi
           ["Complexity (sum)", f.complexity],
           ["Imports / imported by", `${f.fan_out} / ${f.fan_in}`],
           ["Commits", f.commits],
-          ["Cycle", f.cycle != null ? h("span", { class: "oxide" }, "runtime cycle") : f.cycle_all != null ? "type imports only" : "none"],
+          ["Cycle", f.cycle != null ? h("span", { class: "oxide" }, "runtime cycle") : f.cycle_all != null ? "through type or deferred imports only" : "none"],
         ]),
         h(
           "p",

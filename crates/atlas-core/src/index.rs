@@ -72,6 +72,7 @@ pub struct IndexReport {
     pub file_edges: usize,
     pub symbol_edges: usize,
     pub runtime_cycles: usize,
+    /// Cycles that close only through type-only or deferred imports (the name predates deferred ones).
     pub cycles_with_type_imports: usize,
     pub dead_candidates: usize,
     pub orphan_files: usize,
@@ -92,6 +93,13 @@ pub enum IndexError {
     Git(#[from] git::GitError),
     #[error("could not start worker threads: {0}")]
     Threads(String),
+}
+
+/// `canonicalize` on Windows returns `\\?\C:\...`; the plain `C:\...` form is what people read
+/// and what git and other tools accept. UNC shares (`\\?\UNC\...`) keep the prefix.
+fn plain_path(p: PathBuf) -> PathBuf {
+    let plain = p.to_str().and_then(|s| s.strip_prefix(r"\\?\")).filter(|rest| !rest.starts_with("UNC\\")).map(PathBuf::from);
+    plain.unwrap_or(p)
 }
 
 /// The default index location: `<repo>/.atlas/atlas.db`.
@@ -138,7 +146,7 @@ pub fn index_repository(repo: &Path, db: &Path, opts: &IndexOptions) -> Result<I
 
 fn run(repo: &Path, db: &Path, opts: &IndexOptions) -> Result<IndexReport, IndexError> {
     let mut t = Timer::new();
-    let repo = repo.canonicalize().map_err(|_| discover::DiscoverError::NotADirectory(repo.display().to_string()))?;
+    let repo = plain_path(repo.canonicalize().map_err(|_| discover::DiscoverError::NotADirectory(repo.display().to_string()))?);
     let mut store = Store::open(db)?;
     let found = discover::discover(&repo, &opts.discover)?;
     t.lap("discover");
@@ -303,7 +311,7 @@ fn write_derived(store: &mut Store, ids: &[i64], facts: &[&FileFacts], linked: &
     )?;
     {
         let mut st = tx.prepare(
-            "INSERT INTO imports(file_id, ord, line, spec, kind, type_only, elided, reexport, status, detail, targets) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            "INSERT INTO imports(file_id, ord, line, spec, kind, type_only, elided, deferred, reexport, status, detail, targets) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         )?;
         for (fi, f) in facts.iter().enumerate() {
             for (k, imp) in f.imports.iter().enumerate() {
@@ -316,12 +324,25 @@ fn write_derived(store: &mut Store, ids: &[i64], facts: &[&FileFacts], linked: &
                 };
                 let erased = linked.erased[fi][k];
                 let elided = erased && !imp.type_only;
-                st.execute(params![id(fi as u32), k as i64, imp.line, imp.spec, imp.kind.as_str(), erased, elided, imp.reexport, r.status(), detail, targets])?;
+                st.execute(params![
+                    id(fi as u32),
+                    k as i64,
+                    imp.line,
+                    imp.spec,
+                    imp.kind.as_str(),
+                    erased,
+                    elided,
+                    imp.deferred,
+                    imp.reexport,
+                    r.status(),
+                    detail,
+                    targets
+                ])?;
             }
         }
-        let mut st = tx.prepare("INSERT INTO file_edges(src, dst, imports, type_only, calls) VALUES (?1, ?2, ?3, ?4, ?5)")?;
+        let mut st = tx.prepare("INSERT INTO file_edges(src, dst, imports, type_only, deferred, calls) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
         for e in &linked.file_edges {
-            st.execute(params![id(e.src), id(e.dst), e.imports, e.type_only, e.calls])?;
+            st.execute(params![id(e.src), id(e.dst), e.imports, e.type_only, e.deferred, e.calls])?;
         }
         let mut st = tx.prepare(
             "INSERT INTO symbol_edges(src_file, src_ord, dst_file, dst_ord, kind, confidence, count) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
@@ -381,4 +402,16 @@ fn write_derived(store: &mut Store, ids: &[i64], facts: &[&FileFacts], linked: &
     }
     tx.commit()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    #[test]
+    fn verbatim_prefix_is_dropped() {
+        assert_eq!(super::plain_path(PathBuf::from(r"\\?\C:\work\repo")), PathBuf::from(r"C:\work\repo"));
+        assert_eq!(super::plain_path(PathBuf::from(r"\\?\UNC\server\share")), PathBuf::from(r"\\?\UNC\server\share"));
+        assert_eq!(super::plain_path(PathBuf::from("/home/me/repo")), PathBuf::from("/home/me/repo"));
+    }
 }
