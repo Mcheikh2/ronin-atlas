@@ -163,12 +163,19 @@ fn boundary_commits(root: &Path, is_shallow: bool, shallow_file: &str) -> HashSe
         return HashSet::new();
     }
     let path = root.join(shallow_file.trim());
-    std::fs::read_to_string(path).map(|s| s.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()).unwrap_or_default()
+    std::fs::read_to_string(path)
+        .map(|s| s.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect())
+        .unwrap_or_default()
 }
 
 /// Brings the history tables up to date with `HEAD`. `indexed` are the paths of indexed code files
 /// (coupling is kept only between them).
-pub fn update(root: &Path, store: &mut Store, max_commits: usize, indexed: &HashSet<String>) -> Result<GitReport, GitError> {
+pub fn update(
+    root: &Path,
+    store: &mut Store,
+    max_commits: usize,
+    indexed: &HashSet<String>,
+) -> Result<GitReport, GitError> {
     let start = Instant::now();
     let not_git = |store: &mut Store, why: &str| -> Result<GitReport, GitError> {
         let tx = store.conn_mut().transaction()?;
@@ -177,11 +184,18 @@ pub fn update(root: &Path, store: &mut Store, max_commits: usize, indexed: &Hash
         Ok(GitReport { mode: why.into(), head: None, commits_read: 0, commits_total: 0, shallow: false, ms: 0.0 })
     };
     // One process for four answers: starting git costs 100-250 ms on some Windows machines.
-    let probe = match git(root, &["rev-parse", "--is-inside-work-tree", "--is-shallow-repository", "--git-path", "shallow", "HEAD"]) {
+    let probe = match git(
+        root,
+        &["rev-parse", "--is-inside-work-tree", "--is-shallow-repository", "--git-path", "shallow", "HEAD"],
+    ) {
         Ok(out) => out,
         Err(GitError::Spawn(_)) => return not_git(store, "git not found"),
-        Err(GitError::Failed(_, err)) if err.contains("not a git repository") => return not_git(store, "not a git repository"),
-        Err(GitError::Failed(_, err)) if err.contains("ambiguous argument 'HEAD'") || err.contains("unknown revision") => {
+        Err(GitError::Failed(_, err)) if err.contains("not a git repository") => {
+            return not_git(store, "not a git repository");
+        }
+        Err(GitError::Failed(_, err))
+            if err.contains("ambiguous argument 'HEAD'") || err.contains("unknown revision") =>
+        {
             return not_git(store, "no commits yet");
         }
         Err(e) => {
@@ -212,7 +226,9 @@ pub fn update(root: &Path, store: &mut Store, max_commits: usize, indexed: &Hash
             ms: start.elapsed().as_secs_f64() * 1000.0,
         });
     }
-    let ancestor = stored.as_deref().is_some_and(|old| same_limit && git(root, &["merge-base", "--is-ancestor", old, &head]).is_ok());
+    let ancestor = stored
+        .as_deref()
+        .is_some_and(|old| same_limit && git(root, &["merge-base", "--is-ancestor", old, &head]).is_ok());
     let max = format!("--max-count={max_commits}");
     let format = "--format=%x1e%H%x1f%at%x1f%an%x1f%ae%x1f%s";
     let base_args = ["log", "--numstat", "--no-merges", "-M", "--relative", "--color=never", format, max.as_str()];
@@ -247,12 +263,23 @@ pub fn update(root: &Path, store: &mut Store, max_commits: usize, indexed: &Hash
         let mut ins_commit = tx.prepare_cached(
             "INSERT OR IGNORE INTO commits(hash, ts, author, email, subject, files, added, deleted, boundary) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         )?;
-        let mut ins_change = tx.prepare_cached("INSERT INTO changes(commit_id, path, added, deleted) VALUES (?1, ?2, ?3, ?4)")?;
+        let mut ins_change =
+            tx.prepare_cached("INSERT INTO changes(commit_id, path, added, deleted) VALUES (?1, ?2, ?3, ?4)")?;
         for c in commits.iter().rev() {
             let is_boundary = boundary.contains(&c.hash);
             let added: i64 = c.changes.iter().map(|x| x.added).sum();
             let deleted: i64 = c.changes.iter().map(|x| x.deleted).sum();
-            let n = ins_commit.execute(params![c.hash, c.ts, c.author, c.email, c.subject, c.changes.len() as i64, added, deleted, is_boundary])?;
+            let n = ins_commit.execute(params![
+                c.hash,
+                c.ts,
+                c.author,
+                c.email,
+                c.subject,
+                c.changes.len() as i64,
+                added,
+                deleted,
+                is_boundary
+            ])?;
             if n == 0 || is_boundary {
                 continue;
             }
@@ -263,7 +290,10 @@ pub fn update(root: &Path, store: &mut Store, max_commits: usize, indexed: &Hash
         }
     }
     rebuild_aggregates(&tx, indexed)?;
-    tx.execute("INSERT INTO meta(key, value) VALUES ('git_head', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [&head])?;
+    tx.execute(
+        "INSERT INTO meta(key, value) VALUES ('git_head', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [&head],
+    )?;
     tx.execute(
         "INSERT INTO meta(key, value) VALUES ('git_max_commits', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         [max_commits.to_string()],
@@ -301,7 +331,14 @@ fn rebuild_aggregates(tx: &rusqlite::Transaction<'_>, indexed: &HashSet<String>)
         while let Some(r) = rows.next()? {
             let (cid, path, added, deleted, ts, author): (i64, String, i64, i64, i64, String) =
                 (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?);
-            let a = per_path.entry(path.clone()).or_insert(Agg { commits: 0, added: 0, deleted: 0, first: ts, last: ts, authors: HashMap::new() });
+            let a = per_path.entry(path.clone()).or_insert(Agg {
+                commits: 0,
+                added: 0,
+                deleted: 0,
+                first: ts,
+                last: ts,
+                authors: HashMap::new(),
+            });
             a.commits += 1;
             a.added += added;
             a.deleted += deleted;
@@ -323,7 +360,17 @@ fn rebuild_aggregates(tx: &rusqlite::Transaction<'_>, indexed: &HashSet<String>)
                 .map(|(k, v)| (k.clone(), *v))
                 .unwrap_or_default();
             let share = if a.commits > 0 { n as f64 / a.commits as f64 } else { 0.0 };
-            ins.execute(params![path, a.commits, a.added, a.deleted, a.authors.len() as i64, a.first, a.last, top, share])?;
+            ins.execute(params![
+                path,
+                a.commits,
+                a.added,
+                a.deleted,
+                a.authors.len() as i64,
+                a.first,
+                a.last,
+                top,
+                share
+            ])?;
         }
     }
     let mut pairs: HashMap<(String, String), i64> = HashMap::new();

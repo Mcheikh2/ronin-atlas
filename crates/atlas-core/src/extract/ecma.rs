@@ -38,8 +38,15 @@ impl Rules for Ecma {
             }
             "export_statement" => export_statement(w, node),
             // Types are erased: names used only here do not keep an import at runtime.
-            "type_annotation" | "type_arguments" | "type_parameters" | "implements_clause" | "extends_type_clause"
-            | "type_predicate_annotation" | "asserts_annotation" | "ambient_declaration" | "opting_type_annotation"
+            "type_annotation"
+            | "type_arguments"
+            | "type_parameters"
+            | "implements_clause"
+            | "extends_type_clause"
+            | "type_predicate_annotation"
+            | "asserts_annotation"
+            | "ambient_declaration"
+            | "opting_type_annotation"
             | "omitting_type_annotation" => {
                 if w.lang.is_typescript() {
                     w.mark_type_leaves(node);
@@ -87,9 +94,7 @@ impl Rules for Ecma {
                 true
             }
             "public_field_definition" | "field_definition" => {
-                let is_fn = node
-                    .child_by_field_name("value")
-                    .is_some_and(|v| FUNCTION_VALUES.contains(&v.kind()));
+                let is_fn = node.child_by_field_name("value").is_some_and(|v| FUNCTION_VALUES.contains(&v.kind()));
                 if is_fn {
                     method(w, node);
                 }
@@ -261,9 +266,9 @@ fn declarator(w: &mut Walker<'_>, node: Node<'_>) {
             return;
         }
     }
-    let top_level = decl
-        .and_then(|d| d.parent())
-        .is_some_and(|p| p.kind() == "program" || (p.kind() == "export_statement" && p.parent().is_some_and(|g| g.kind() == "program")));
+    let top_level = decl.and_then(|d| d.parent()).is_some_and(|p| {
+        p.kind() == "program" || (p.kind() == "export_statement" && p.parent().is_some_and(|g| g.kind() == "program"))
+    });
     if top_level {
         w.add_symbol(node, name, SymbolKind::Variable, exported, 0);
     }
@@ -383,13 +388,15 @@ fn call(w: &mut Walker<'_>, node: Node<'_>) {
     match f.kind() {
         "import" => {
             if let Some(s) = first_string_arg() {
-                let imp = Import::new(string_value(w, s), ImportKind::Dynamic, Walker::line(node));
+                let mut imp = Import::new(string_value(w, s), ImportKind::Dynamic, Walker::line(node));
+                imp.deferred = in_function(node);
                 w.facts.imports.push(imp);
             }
         }
         "identifier" if w.text(f) == "require" => {
             if let Some(s) = first_string_arg() {
                 let mut imp = Import::new(string_value(w, s), ImportKind::Require, Walker::line(node));
+                imp.deferred = in_function(node);
                 if let Some(decl) = node.parent().filter(|p| p.kind() == "variable_declarator") {
                     if let Some(name) = decl.child_by_field_name("name") {
                         match name.kind() {
@@ -403,7 +410,9 @@ fn call(w: &mut Walker<'_>, node: Node<'_>) {
                                             imp.bindings.push(Binding { imported: n.clone(), local: n });
                                         }
                                         "pair_pattern" => {
-                                            if let (Some(k), Some(v)) = (w.field_text(p, "key"), w.field_text(p, "value")) {
+                                            if let (Some(k), Some(v)) =
+                                                (w.field_text(p, "key"), w.field_text(p, "value"))
+                                            {
                                                 imp.bindings.push(Binding { imported: k.into(), local: v.into() });
                                             }
                                         }
@@ -422,6 +431,29 @@ fn call(w: &mut Walker<'_>, node: Node<'_>) {
     }
 }
 
+/// Is the node inside a function body? Then a `require()` or `import()` there runs when the function is
+/// called, not while the file loads, so it cannot take part in a load-time cycle. A top-level `import()`
+/// still counts as a load-time import: conservative, as it starts loading while the file runs.
+fn in_function(node: Node<'_>) -> bool {
+    let mut n = node.parent();
+    while let Some(p) = n {
+        if matches!(
+            p.kind(),
+            "function_declaration"
+                | "function_expression"
+                | "function"
+                | "arrow_function"
+                | "method_definition"
+                | "generator_function_declaration"
+                | "generator_function"
+        ) {
+            return true;
+        }
+        n = p.parent();
+    }
+    false
+}
+
 /// Records a call to `target` (an identifier or a member expression).
 fn callee(w: &mut Walker<'_>, site: Node<'_>, target: Node<'_>, kind: CallKind) {
     match target.kind() {
@@ -432,9 +464,9 @@ fn callee(w: &mut Walker<'_>, site: Node<'_>, target: Node<'_>, kind: CallKind) 
         "member_expression" => {
             let Some(prop) = target.child_by_field_name("property") else { return };
             let name = w.text(prop);
-            let qualifier = target.child_by_field_name("object").and_then(|o| match o.kind() {
-                "identifier" | "this" | "super" | "member_expression" => Some(w.text(o)),
-                _ => Some("?"),
+            let qualifier = target.child_by_field_name("object").map(|o| match o.kind() {
+                "identifier" | "this" | "super" | "member_expression" => w.text(o),
+                _ => "?",
             });
             w.add_call(site, name, qualifier, kind);
         }

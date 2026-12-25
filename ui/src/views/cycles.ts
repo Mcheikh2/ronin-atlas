@@ -17,7 +17,8 @@ export async function cyclesView(ov: Overview, selectedId: number | null): Promi
   const langs = new Set(ov.languages.map((l) => l.lang));
   const ecma = ["typescript", "tsx", "javascript"].some((l) => langs.has(l));
   const python = langs.has("python");
-  const softKinds = [ecma ? "type imports, which the compiler erases" : null, python ? "Python imports inside functions or under TYPE_CHECKING" : null].filter(Boolean).join(", or ");
+  const typed = python || langs.has("typescript") || langs.has("tsx");
+  const softKinds = [typed ? "type imports" : null, ecma || python ? "imports inside a function, which run only when it is called" : null].filter(Boolean).join(", or ");
   plate.append(
     h(
       "div",
@@ -54,8 +55,9 @@ export async function cyclesView(ov: Overview, selectedId: number | null): Promi
   frame.append(holder, note);
   plate.append(frame);
 
-  // Members sit on a wide ellipse: the shortest loop first, then the rest grouped by folder, so
-  // labels have room and the loop reads as one arc. Very large tangles get a force layout instead.
+  // Members sit on a wide ellipse: the shortest loop first, as one arc centred on the ellipse's right
+  // end, where neighbours stack vertically and their labels do not collide; then the rest grouped by
+  // folder. Very large tangles get a force layout instead.
   const g = new Graph({ type: "directed" });
   const rest = current.files
     .filter((f) => !loop.includes(f.id))
@@ -64,7 +66,7 @@ export async function cyclesView(ov: Overview, selectedId: number | null): Promi
   const order = [...loop, ...rest];
   order.forEach((id, i) => {
     const f = byId.get(id);
-    const angle = (i / order.length) * Math.PI * 2 - Math.PI / 2;
+    const angle = ((i - (loop.length - 1) / 2) / order.length) * Math.PI * 2;
     g.addNode(String(id), {
       label: f ? shortName(f.path) : String(id),
       x: Math.cos(angle) * 240,
@@ -150,7 +152,9 @@ export async function cyclesView(ov: Overview, selectedId: number | null): Promi
     h(
       "p",
       { class: "note" },
-      ...(ecma ? ["In TypeScript these cycles go through ", h("code", {}, "import type"), " or through imports whose names are used only as types. "] : []),
+      ...(ecma
+        ? ["In TypeScript and JavaScript these cycles go through ", h("code", {}, "import type"), ", through imports whose names are used only as types, or through ", h("code", {}, "require()"), " and ", h("code", {}, "import()"), " inside a function. "]
+        : []),
       ...(python ? ["In Python they go through imports placed inside a function or under ", h("code", {}, "if TYPE_CHECKING:"), ". "] : []),
       "They cost nothing when the files load, but still tie the files together for readers and tools.",
     ),

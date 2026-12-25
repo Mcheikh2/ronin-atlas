@@ -1,0 +1,157 @@
+# Ronin Atlas test run
+# date: 2026-12-25 05:34 UTC
+# machine: Windows 11, rustc 1.100.1 (20ddd0171 2026-11-25), node v24.21.0
+
+$ cargo test --workspace
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.32s
+     Running unittests src\main.rs (target\debug\build\atlas-cli/42b2160a77cbb05e\out\atlas-42b2160a77cbb05e.exe)
+
+running 1 test
+test tests::thousands ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\e2e.rs (target\debug\build\atlas-cli/40933bb4079ce321\out\e2e-40933bb4079ce321.exe)
+
+running 2 tests
+test serve_and_query_the_api ... ok
+test cli_refusals_and_exit_codes ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+
+     Running unittests src\lib.rs (target\debug\build\atlas-core/2de8300bf2aba3ac\out\atlas_core-2de8300bf2aba3ac.exe)
+
+running 36 tests
+test analysis::tests::conventions ... ok
+test discover::tests::rejects_missing_directory ... ok
+test git::tests::parses_log_and_follows_renames ... ok
+test graph::tests::self_loops_are_ignored ... ok
+test extract::tests::broken_source_is_counted_not_fatal ... ok
+test extract::tests::test_files_are_flagged ... ok
+test git::tests::parses_renames ... ok
+test graph::tests::acyclic_graph_has_no_cycles ... ok
+test graph::tests::closure_reports_distances ... ok
+test graph::tests::finds_components ... ok
+test extract::tests::go_facts ... ok
+test extract::tests::python_imports_that_do_not_run_at_load ... ok
+test extract::tests::python_facts ... ok
+test extract::rust_lang::tests::base_type_names ... ok
+test extract::tests::rust_facts ... ok
+test extract::tests::ambient_and_object_members_are_flagged ... ok
+test graph::tests::shortest_cycle_prefers_short_loop ... ok
+test extract::tests::typescript_import_elision ... ok
+test extract::tests::typescript_calls ... ok
+test extract::tests::typescript_symbols_and_exports ... ok
+test extract::tests::typescript_imports ... ok
+test index::tests::verbatim_prefix_is_dropped ... ok
+test lang::tests::detects_extensions ... ok
+test lang::tests::names_round_trip ... ok
+test extract::tests::ecmascript_imports_inside_functions_are_deferred ... ok
+test query::tests::helpers ... ok
+test query::tests::the_dominant_folder_is_split ... ok
+test resolve::ecma::tests::patterns_and_package_names ... ok
+test resolve::jsonc::tests::reads_tsconfig_style_json ... ok
+test resolve::jsonc::tests::rejects_garbage ... ok
+test resolve::rust::tests::cargo_names_and_roots ... ok
+test resolve::tests::path_helpers ... ok
+test discover::tests::walks_and_filters ... ok
+test extract::tests::deep_nesting_does_not_overflow ... ok
+test graph::tests::deep_chain_does_not_overflow ... ok
+test store::tests::round_trips_files_and_rebuilds_on_version_change ... ok
+
+test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests\fixtures.rs (target\debug\build\atlas-core/ea5e8f200d610e55\out\fixtures-ea5e8f200d610e55.exe)
+
+running 8 tests
+test go_fixture ... ok
+test declarations_and_object_methods_are_not_dead ... ok
+test rust_fixture ... ok
+test typescript_impact ... ok
+test typescript_fixture ... ok
+test python_fixture ... ok
+test overview_hotspots_search ... ok
+test typescript_complexity_and_symbols ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests\history.rs (target\debug\build\atlas-core/36a62c10a44d1338\out\history-36a62c10a44d1338.exe)
+
+running 2 tests
+test folder_without_git_has_no_history ... ok
+test history_follows_renames_and_updates_incrementally ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.23s
+
+     Running tests\incremental.rs (target\debug\build\atlas-core/d8b9e83a1858e045\out\incremental-d8b9e83a1858e045.exe)
+
+running 3 tests
+test invalid_inputs_are_reported ... ok
+test excluded_and_skipped_files ... ok
+test only_changed_files_are_parsed ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
+     Running unittests src\lib.rs (target\debug\build\atlas-server/d625f3cfd11f6ca9\out\atlas_server-d625f3cfd11f6ca9.exe)
+
+running 2 tests
+test tests::host_names ... ok
+test tests::paths_are_cleaned ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests atlas_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests atlas_server
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+exit: 0
+
+$ (cd ui && npm run e2e)
+
+> ronin-atlas-ui@0.1.0 e2e
+> node e2e/ui.e2e.mjs
+
+ok   contrast of ink on every paper tone >= 4.5:1: 12.16:1
+ok   contrast of ink-2 (secondary text) on every paper tone >= 4.5:1: 7.07:1
+ok   contrast of ink-3 (faint text) on every paper tone >= 4.5:1: 4.76:1
+ok   contrast of oxide (cycles, hotspots) on every paper tone >= 4.5:1: 4.71:1
+ok   atlas index of the fixture exits 0
+ok   server answers /api/health: 72 ms after spawn
+ok   map plate shows the survey facts
+ok   map draws on a canvas with a size
+ok   map margin lists the territories
+ok   '/' focuses the search box
+ok   search lists button.tsx: button.tsx src/ui/button.tsx
+ok   Enter opens the file survey: src/ui/button.tsx
+ok   file survey shows its metrics
+ok   import() inside a function is tagged deferred: src/lazy.tsdeferred line 6
+ok   network canvas is drawn
+ok   cycles plate lists the runtime cycle of 3 files: Runtime cycles · 1 | Cycle 1 · 3 files | a.ts → b.ts → c.ts
+ok   cycles plate lists the type-only cycle
+ok   hotspots explain that there is no history
+ok   hotspots draw one dot per source file
+ok   evolution says the index has no git history
+ok   bucket switch marks the pressed button: Months
+ok   impact of the widest-reaching file: src/ui/icons.tsx: Changing src/ui/icons.tsx can reach 4 files (33% of the others) up to 3 steps away, following runtime imports.
+ok   impact draws range rings
+ok   type-only toggle reloads the impact with types=1
+ok   dead code lists deadHelper, UnusedIcon and lonely
+ok   confidence filter keeps only high-confidence rows: 1 rows
+ok   unknown file shows an error message
+ok   the atlas recovers after an error
+ok   every control on the map plate has an accessible name
+ok   keyboard focus draws a visible outline: BUTTON solid 2px
+ok   seven plates are reachable as links: 7
+ok   dead-code rows link to file surveys (keyboard route): 4
+ok   no unexpected console or page errors
+
+33 passed, 0 failed
+exit: 0

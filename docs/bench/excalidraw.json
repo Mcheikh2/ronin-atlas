@@ -1,0 +1,544 @@
+{
+  "repo": "excalidraw",
+  "date": "2026-12-25T04:35:23.033Z",
+  "machine": {
+    "platform": "win32 10.0.26300",
+    "cpu": "AMD Ryzen 9 7900X 12-Core Processor            ",
+    "cores": 24,
+    "memory_gb": 63.2
+  },
+  "runs": 5,
+  "cold_with_git": [
+    {
+      "wall_ms": 3847.7,
+      "total_ms": 3757,
+      "peak_mb": 84.7,
+      "parsed": 856,
+      "unchanged": 0,
+      "files": 856,
+      "lines": 277266,
+      "git": {
+        "mode": "full",
+        "head": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+        "commits_read": 1500,
+        "commits_total": 1500,
+        "shallow": true,
+        "ms": 2995.7333
+      },
+      "phases": {
+        "discover": 25.1,
+        "hash": 34.3,
+        "parse": 340.3,
+        "store facts": 251.4,
+        "load facts": 30,
+        "resolve and link": 23.1,
+        "analyse": 18.5,
+        "write graph": 35.3,
+        "git history": 2998.2
+      }
+    },
+    {
+      "wall_ms": 3408.7,
+      "total_ms": 3347.8,
+      "peak_mb": 84.4,
+      "parsed": 856,
+      "unchanged": 0,
+      "files": 856,
+      "lines": 277266,
+      "git": {
+        "mode": "full",
+        "head": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+        "commits_read": 1500,
+        "commits_total": 1500,
+        "shallow": true,
+        "ms": 2788.8156999999997
+      },
+      "phases": {
+        "discover": 21,
+        "hash": 23.5,
+        "parse": 239.1,
+        "store facts": 186.7,
+        "load facts": 22.9,
+        "resolve and link": 21.6,
+        "analyse": 15,
+        "write graph": 25.4,
+        "git history": 2791.7
+      }
+    },
+    {
+      "wall_ms": 3803.3,
+      "total_ms": 3739.9,
+      "peak_mb": 84.1,
+      "parsed": 856,
+      "unchanged": 0,
+      "files": 856,
+      "lines": 277266,
+      "git": {
+        "mode": "full",
+        "head": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+        "commits_read": 1500,
+        "commits_total": 1500,
+        "shallow": true,
+        "ms": 3147.9329
+      },
+      "phases": {
+        "discover": 20.7,
+        "hash": 23.7,
+        "parse": 262.4,
+        "store facts": 188.5,
+        "load facts": 25.8,
+        "resolve and link": 24.3,
+        "analyse": 15.2,
+        "write graph": 27.8,
+        "git history": 3150.7
+      }
+    },
+    {
+      "wall_ms": 5041.7,
+      "total_ms": 3972.7,
+      "peak_mb": 85.3,
+      "parsed": 856,
+      "unchanged": 0,
+      "files": 856,
+      "lines": 277266,
+      "git": {
+        "mode": "full",
+        "head": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+        "commits_read": 1500,
+        "commits_total": 1500,
+        "shallow": true,
+        "ms": 3335.373
+      },
+      "phases": {
+        "discover": 26.6,
+        "hash": 29.2,
+        "parse": 336.7,
+        "store facts": 164,
+        "load facts": 20.2,
+        "resolve and link": 18.4,
+        "analyse": 13,
+        "write graph": 25.1,
+        "git history": 3338.4
+      }
+    },
+    {
+      "wall_ms": 6575.1,
+      "total_ms": 4616.9,
+      "peak_mb": 84.2,
+      "parsed": 856,
+      "unchanged": 0,
+      "files": 856,
+      "lines": 277266,
+      "git": {
+        "mode": "full",
+        "head": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+        "commits_read": 1500,
+        "commits_total": 1500,
+        "shallow": true,
+        "ms": 3899.2234
+      },
+      "phases": {
+        "discover": 22.1,
+        "hash": 25.3,
+        "parse": 307.2,
+        "store facts": 247.8,
+        "load facts": 30.9,
+        "resolve and link": 25.6,
+        "analyse": 17.9,
+        "write graph": 38.8,
+        "git history": 3900.5
+      }
+    }
+  ],
+  "repo_stats": {
+    "files": 856,
+    "lines": 277266,
+    "symbols": 7618,
+    "file_edges": 4399,
+    "symbol_edges": 13671,
+    "by_language": {
+      "javascript": 30,
+      "tsx": 356,
+      "typescript": 470
+    },
+    "commits": 1500,
+    "shallow": true
+  },
+  "cold_without_git": [
+    {
+      "wall_ms": 858.4,
+      "total_ms": 764.1,
+      "peak_mb": 80.8,
+      "parsed": 856,
+      "unchanged": 0,
+      "files": 856,
+      "lines": 277266,
+      "git": null,
+      "phases": {
+        "discover": 25,
+        "hash": 26.3,
+        "parse": 305.8,
+        "store facts": 294.5,
+        "load facts": 28.5,
+        "resolve and link": 24,
+        "analyse": 19.7,
+        "write graph": 39.8,
+        "git history": 0
+      }
+    },
+    {
+      "wall_ms": 668.9,
+      "total_ms": 601.5,
+      "peak_mb": 80.2,
+      "parsed": 856,
+      "unchanged": 0,
+      "files": 856,
+      "lines": 277266,
+      "git": null,
+      "phases": {
+        "discover": 24.3,
+        "hash": 22.9,
+        "parse": 250.6,
+        "store facts": 224.8,
+        "load facts": 20.6,
+        "resolve and link": 19.8,
+        "analyse": 11.5,
+        "write graph": 26.6,
+        "git history": 0
+      }
+    },
+    {
+      "wall_ms": 1876.4,
+      "total_ms": 520.8,
+      "peak_mb": 81.3,
+      "parsed": 856,
+      "unchanged": 0,
+      "files": 856,
+      "lines": 277266,
+      "git": null,
+      "phases": {
+        "discover": 20.5,
+        "hash": 22.7,
+        "parse": 239.4,
+        "store facts": 159.4,
+        "load facts": 21.7,
+        "resolve and link": 18.3,
+        "analyse": 12.4,
+        "write graph": 26.1,
+        "git history": 0
+      }
+    },
+    {
+      "wall_ms": 1049,
+      "total_ms": 558.4,
+      "peak_mb": 82.3,
+      "parsed": 856,
+      "unchanged": 0,
+      "files": 856,
+      "lines": 277266,
+      "git": null,
+      "phases": {
+        "discover": 20.4,
+        "hash": 25.1,
+        "parse": 244.3,
+        "store facts": 189.4,
+        "load facts": 21.5,
+        "resolve and link": 20.6,
+        "analyse": 12,
+        "write graph": 24.8,
+        "git history": 0
+      }
+    },
+    {
+      "wall_ms": 987.5,
+      "total_ms": 626,
+      "peak_mb": 80.8,
+      "parsed": 856,
+      "unchanged": 0,
+      "files": 856,
+      "lines": 277266,
+      "git": null,
+      "phases": {
+        "discover": 23.3,
+        "hash": 23.4,
+        "parse": 267.2,
+        "store facts": 211.4,
+        "load facts": 24.2,
+        "resolve and link": 21.8,
+        "analyse": 17.1,
+        "write graph": 37.1,
+        "git history": 0
+      }
+    }
+  ],
+  "parse_threads": 8,
+  "parse_throughput": {
+    "files_per_s": 3416,
+    "lines_per_s": 1106409
+  },
+  "unchanged": [
+    {
+      "wall_ms": 176.5,
+      "total_ms": 125.1,
+      "peak_mb": 44.4,
+      "parsed": 0,
+      "unchanged": 856,
+      "files": 856,
+      "lines": 277266,
+      "git": {
+        "mode": "unchanged",
+        "head": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+        "commits_read": 0,
+        "commits_total": 1500,
+        "shallow": true,
+        "ms": 26.5285
+      },
+      "phases": {
+        "discover": 18,
+        "hash": 3.1,
+        "parse": 0,
+        "store facts": 0.1,
+        "load facts": 21.2,
+        "resolve and link": 17.7,
+        "analyse": 11.5,
+        "write graph": 26.6,
+        "git history": 26.7
+      }
+    },
+    {
+      "wall_ms": 5579,
+      "total_ms": 1041.7,
+      "peak_mb": 45.1,
+      "parsed": 0,
+      "unchanged": 856,
+      "files": 856,
+      "lines": 277266,
+      "git": {
+        "mode": "unchanged",
+        "head": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+        "commits_read": 0,
+        "commits_total": 1500,
+        "shallow": true,
+        "ms": 938.9235
+      },
+      "phases": {
+        "discover": 17.7,
+        "hash": 3.3,
+        "parse": 0,
+        "store facts": 0.1,
+        "load facts": 21.9,
+        "resolve and link": 18.5,
+        "analyse": 12.5,
+        "write graph": 28.3,
+        "git history": 939.1
+      }
+    },
+    {
+      "wall_ms": 213.8,
+      "total_ms": 166.1,
+      "peak_mb": 45.1,
+      "parsed": 0,
+      "unchanged": 856,
+      "files": 856,
+      "lines": 277266,
+      "git": {
+        "mode": "unchanged",
+        "head": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+        "commits_read": 0,
+        "commits_total": 1500,
+        "shallow": true,
+        "ms": 33.2545
+      },
+      "phases": {
+        "discover": 17,
+        "hash": 4.6,
+        "parse": 0.2,
+        "store facts": 0.2,
+        "load facts": 30.2,
+        "resolve and link": 23.3,
+        "analyse": 17.5,
+        "write graph": 39.5,
+        "git history": 33.5
+      }
+    },
+    {
+      "wall_ms": 229.6,
+      "total_ms": 168.5,
+      "peak_mb": 45,
+      "parsed": 0,
+      "unchanged": 856,
+      "files": 856,
+      "lines": 277266,
+      "git": {
+        "mode": "unchanged",
+        "head": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+        "commits_read": 0,
+        "commits_total": 1500,
+        "shallow": true,
+        "ms": 34.4572
+      },
+      "phases": {
+        "discover": 16.8,
+        "hash": 5.3,
+        "parse": 0,
+        "store facts": 0.1,
+        "load facts": 28.6,
+        "resolve and link": 22.5,
+        "analyse": 18.9,
+        "write graph": 41.3,
+        "git history": 34.7
+      }
+    },
+    {
+      "wall_ms": 204.7,
+      "total_ms": 136.1,
+      "peak_mb": 44.9,
+      "parsed": 0,
+      "unchanged": 856,
+      "files": 856,
+      "lines": 277266,
+      "git": {
+        "mode": "unchanged",
+        "head": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+        "commits_read": 0,
+        "commits_total": 1500,
+        "shallow": true,
+        "ms": 27.992199999999997
+      },
+      "phases": {
+        "discover": 16.8,
+        "hash": 3.3,
+        "parse": 0,
+        "store facts": 0.1,
+        "load facts": 23.4,
+        "resolve and link": 20.8,
+        "analyse": 12.9,
+        "write graph": 30.2,
+        "git history": 28.2
+      }
+    }
+  ],
+  "one_file_edit": {
+    "file": "packages/element/src/bounds.ts",
+    "edited": {
+      "wall_ms": 232.6,
+      "total_ms": 174.6,
+      "peak_mb": 46.2,
+      "parsed": 1,
+      "unchanged": 855,
+      "files": 856,
+      "lines": 277269,
+      "git": {
+        "mode": "unchanged",
+        "head": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+        "commits_read": 0,
+        "commits_total": 1500,
+        "shallow": true,
+        "ms": 31.0197
+      },
+      "phases": {
+        "discover": 16.4,
+        "hash": 3.9,
+        "parse": 14.1,
+        "store facts": 2,
+        "load facts": 28.3,
+        "resolve and link": 22.2,
+        "analyse": 19.7,
+        "write graph": 36.6,
+        "git history": 31.2
+      }
+    },
+    "restored": {
+      "wall_ms": 192.5,
+      "total_ms": 148,
+      "peak_mb": 46.2,
+      "parsed": 1,
+      "unchanged": 855,
+      "files": 856,
+      "lines": 277266,
+      "git": {
+        "mode": "unchanged",
+        "head": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+        "commits_read": 0,
+        "commits_total": 1500,
+        "shallow": true,
+        "ms": 28.0417
+      },
+      "phases": {
+        "discover": 15,
+        "hash": 3.6,
+        "parse": 11.2,
+        "store facts": 1.7,
+        "load facts": 22.6,
+        "resolve and link": 19.6,
+        "analyse": 13.5,
+        "write graph": 31.9,
+        "git history": 28.6
+      }
+    }
+  },
+  "server": {
+    "startup_ms": [
+      35.1,
+      22.2,
+      29,
+      29.9,
+      28.9
+    ],
+    "startup_median_ms": 29,
+    "peak_mb_after_requests": 15.5,
+    "api": {
+      "/api/overview": {
+        "median_ms": 10.8,
+        "p95_ms": 13,
+        "kb": 1.2
+      },
+      "/api/files": {
+        "median_ms": 11.6,
+        "p95_ms": 13.2,
+        "kb": 709.2
+      },
+      "/api/cycles": {
+        "median_ms": 2.8,
+        "p95_ms": 3.7,
+        "kb": 22.3
+      },
+      "/api/file/{id}": {
+        "median_ms": 7.4,
+        "p95_ms": 8.7,
+        "kb": 92.1
+      },
+      "/api/file/{id}/symbols": {
+        "median_ms": 10,
+        "p95_ms": 10.9,
+        "kb": 227.3
+      },
+      "/api/hotspots?limit=400": {
+        "median_ms": 7.1,
+        "p95_ms": 7.9,
+        "kb": 70.9
+      },
+      "/api/timeline?bucket=month": {
+        "median_ms": 21.9,
+        "p95_ms": 24.4,
+        "kb": 9.4
+      },
+      "/api/impact?file={id}": {
+        "median_ms": 7.6,
+        "p95_ms": 9.4,
+        "kb": 17.3
+      },
+      "/api/search?q=index": {
+        "median_ms": 4,
+        "p95_ms": 4.6,
+        "kb": 3.9
+      },
+      "/api/dead?limit=2000": {
+        "median_ms": 3.2,
+        "p95_ms": 3.7,
+        "kb": 22.5
+      }
+    }
+  },
+  "binary_kb": 12747
+}

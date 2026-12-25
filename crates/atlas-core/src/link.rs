@@ -97,14 +97,104 @@ struct Scope {
 
 /// Method names too common to link by name alone (they are mostly calls on built-in types).
 const COMMON_METHODS: &[&str] = &[
-    "get", "set", "has", "add", "delete", "remove", "clear", "map", "filter", "reduce", "forEach", "push", "pop",
-    "shift", "unshift", "slice", "splice", "concat", "join", "split", "replace", "trim", "then", "catch", "finally",
-    "call", "apply", "bind", "toString", "valueOf", "keys", "values", "entries", "find", "findIndex", "includes",
-    "indexOf", "some", "every", "sort", "reverse", "fill", "from", "of", "next", "emit", "on", "off", "once", "send",
-    "write", "read", "close", "open", "clone", "len", "iter", "into", "unwrap", "expect", "map_err", "ok", "err",
-    "is_some", "is_none", "collect", "append", "extend", "update", "items", "format", "print", "log", "error",
-    "warn", "info", "debug", "new", "default", "create", "parse", "insert", "contains", "copy", "items", "lower",
-    "upper", "strip", "encode", "decode", "dispose", "destroy", "render", "init", "run", "start", "stop", "reset",
+    "get",
+    "set",
+    "has",
+    "add",
+    "delete",
+    "remove",
+    "clear",
+    "map",
+    "filter",
+    "reduce",
+    "forEach",
+    "push",
+    "pop",
+    "shift",
+    "unshift",
+    "slice",
+    "splice",
+    "concat",
+    "join",
+    "split",
+    "replace",
+    "trim",
+    "then",
+    "catch",
+    "finally",
+    "call",
+    "apply",
+    "bind",
+    "toString",
+    "valueOf",
+    "keys",
+    "values",
+    "entries",
+    "find",
+    "findIndex",
+    "includes",
+    "indexOf",
+    "some",
+    "every",
+    "sort",
+    "reverse",
+    "fill",
+    "from",
+    "of",
+    "next",
+    "emit",
+    "on",
+    "off",
+    "once",
+    "send",
+    "write",
+    "read",
+    "close",
+    "open",
+    "clone",
+    "len",
+    "iter",
+    "into",
+    "unwrap",
+    "expect",
+    "map_err",
+    "ok",
+    "err",
+    "is_some",
+    "is_none",
+    "collect",
+    "append",
+    "extend",
+    "update",
+    "items",
+    "format",
+    "print",
+    "log",
+    "error",
+    "warn",
+    "info",
+    "debug",
+    "new",
+    "default",
+    "create",
+    "parse",
+    "insert",
+    "contains",
+    "copy",
+    "items",
+    "lower",
+    "upper",
+    "strip",
+    "encode",
+    "decode",
+    "dispose",
+    "destroy",
+    "render",
+    "init",
+    "run",
+    "start",
+    "stop",
+    "reset",
 ];
 
 fn family(lang: Lang) -> u8 {
@@ -133,8 +223,7 @@ impl<'a> Linker<'a> {
         for (fi, f) in facts.iter().enumerate() {
             let mut idx = FileIndex::default();
             for (si, s) in f.symbols.iter().enumerate() {
-                let parent_is_module =
-                    s.parent.is_some_and(|p| f.symbols[p as usize].kind == SymbolKind::Module);
+                let parent_is_module = s.parent.is_some_and(|p| f.symbols[p as usize].kind == SymbolKind::Module);
                 if s.kind == SymbolKind::Method {
                     if let Some(c) = &s.container {
                         idx.methods.entry((c.clone(), s.name.clone())).or_default().push(si as u32);
@@ -173,7 +262,9 @@ impl<'a> Linker<'a> {
             .into_iter()
             .flatten()
             .copied()
-            .filter(|(f, o)| family(self.layout.lang(*f)) == fam && self.facts[*f as usize].symbols[*o as usize].name == name)
+            .filter(|(f, o)| {
+                family(self.layout.lang(*f)) == fam && self.facts[*f as usize].symbols[*o as usize].name == name
+            })
             .collect();
         (found.len() == 1).then(|| found[0])
     }
@@ -327,7 +418,11 @@ impl<'a> Linker<'a> {
                 .copied()
                 .find(|&o| {
                     let k = f.symbols[o as usize].kind;
-                    if kind == CallKind::Macro { k == SymbolKind::Macro } else { k != SymbolKind::Macro && k != SymbolKind::Module }
+                    if kind == CallKind::Macro {
+                        k == SymbolKind::Macro
+                    } else {
+                        k != SymbolKind::Macro && k != SymbolKind::Module
+                    }
                 })
                 .map(|o| (file, o))
         })
@@ -373,7 +468,8 @@ impl<'a> Linker<'a> {
             if lang == Lang::Go {
                 let dir = dirname(self.layout.path(file));
                 for &g in self.layout.files_in_dir(dir) {
-                    let same_pkg = g != file && self.layout.lang(g) == Lang::Go && self.facts[g as usize].package == f.package;
+                    let same_pkg =
+                        g != file && self.layout.lang(g) == Lang::Go && self.facts[g as usize].package == f.package;
                     if same_pkg {
                         if let Some(s) = self.top_symbol(g, name) {
                             return Some((s, Confidence::Package));
@@ -414,7 +510,8 @@ impl<'a> Linker<'a> {
                 }
                 Bound::Symbol(t) if self.is_type(*t) => {
                     let tname = self.facts[t.0 as usize].symbols[t.1 as usize].name.clone();
-                    if let Some(s) = self.method(t.0, &tname, name).or_else(|| self.method_anywhere(file, &tname, name)) {
+                    if let Some(s) = self.method(t.0, &tname, name).or_else(|| self.method_anywhere(file, &tname, name))
+                    {
                         return Some((s, Confidence::Import));
                     }
                 }
@@ -460,8 +557,11 @@ pub fn link(layout: &Layout, facts: &[&FileFacts]) -> Linked {
         .into_par_iter()
         .map(|i| facts[i].imports.iter().map(|imp| layout.resolve(i as u32, imp)).collect())
         .collect();
-    let erased: Vec<Vec<bool>> =
-        facts.iter().enumerate().map(|(i, f)| f.imports.iter().map(|imp| layout.erased(i as u32, imp)).collect()).collect();
+    let erased: Vec<Vec<bool>> = facts
+        .iter()
+        .enumerate()
+        .map(|(i, f)| f.imports.iter().map(|imp| layout.erased(i as u32, imp)).collect())
+        .collect();
     let linker = Linker::new(layout, facts, &resolutions);
 
     struct PerFile {
@@ -509,15 +609,21 @@ pub fn link(layout: &Layout, facts: &[&FileFacts]) -> Linked {
         for (k, imp) in f.imports.iter().enumerate() {
             let Resolution::Files(targets) = &resolutions[file as usize][k] else { continue };
             let chosen: Vec<u32> = if imp.kind == ImportKind::Go {
-                let used: Vec<u32> = targets.iter().copied().filter(|t| calls_between.contains_key(&(file, *t))).collect();
+                let used: Vec<u32> =
+                    targets.iter().copied().filter(|t| calls_between.contains_key(&(file, *t))).collect();
                 if used.is_empty() { targets.clone() } else { used }
             } else {
                 targets.clone()
             };
             for t in chosen.into_iter().filter(|&t| t != file) {
-                let e = file_edges
-                    .entry((file, t))
-                    .or_insert(FileEdge { src: file, dst: t, imports: 0, type_only: true, deferred: true, calls: 0 });
+                let e = file_edges.entry((file, t)).or_insert(FileEdge {
+                    src: file,
+                    dst: t,
+                    imports: 0,
+                    type_only: true,
+                    deferred: true,
+                    calls: 0,
+                });
                 e.imports += 1;
                 e.type_only &= erased[file as usize][k];
                 e.deferred &= erased[file as usize][k] || imp.deferred;
@@ -530,7 +636,14 @@ pub fn link(layout: &Layout, facts: &[&FileFacts]) -> Linked {
             && layout.lang(dst) == Lang::Go
             && dirname(layout.path(dst)) == dirname(layout.path(src));
         if same_package {
-            file_edges.entry((src, dst)).or_insert(FileEdge { src, dst, imports: 0, type_only: false, deferred: false, calls: 0 });
+            file_edges.entry((src, dst)).or_insert(FileEdge {
+                src,
+                dst,
+                imports: 0,
+                type_only: false,
+                deferred: false,
+                calls: 0,
+            });
         }
     }
     for ((src, dst), n) in &calls_between {

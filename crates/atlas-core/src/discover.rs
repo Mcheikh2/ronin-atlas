@@ -99,9 +99,7 @@ pub fn discover(root: &Path, opts: &DiscoverOptions) -> Result<Discovered, Disco
     }
     let mut overrides = OverrideBuilder::new(root);
     for pat in &opts.exclude {
-        overrides
-            .add(&format!("!{pat}"))
-            .map_err(|e| DiscoverError::BadPattern(pat.clone(), e.to_string()))?;
+        overrides.add(&format!("!{pat}")).map_err(|e| DiscoverError::BadPattern(pat.clone(), e.to_string()))?;
     }
     let overrides = overrides.build().map_err(|e| DiscoverError::BadPattern(opts.exclude.join(","), e.to_string()))?;
 
@@ -163,12 +161,8 @@ fn classify(root: &Path, entry: &DirEntry, max_file_bytes: u64, found: &Mutex<Di
         out.skipped.push(rel);
         return;
     }
-    let mtime_ns = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_nanos() as i64)
-        .unwrap_or(0);
+    let mtime_ns =
+        meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_nanos() as i64).unwrap_or(0);
     out.files.push(SourceFile { path: rel, lang, size: meta.len(), mtime_ns });
 }
 

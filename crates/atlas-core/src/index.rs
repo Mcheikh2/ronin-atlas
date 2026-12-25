@@ -1,8 +1,14 @@
 //! The indexing pipeline. Incremental by content hash:
 //!
-//! 1. discover files; 2. compare size and mtime with the index, and hash the content of files whose
-//! stat changed; 3. parse only new or changed content (in parallel); 4. store facts; 5. load all
-//! facts; 6. resolve imports and calls; 7. analyse; 8. write derived tables; 9. update git history.
+//! 1. discover files;
+//! 2. compare size and mtime with the index, and hash the content of files whose stat changed;
+//! 3. parse only new or changed content (in parallel);
+//! 4. store facts;
+//! 5. load all facts;
+//! 6. resolve imports and calls;
+//! 7. analyse;
+//! 8. write derived tables;
+//! 9. update git history.
 //!
 //! Steps 5–8 always run over the whole repository: they are cheap next to parsing, and a change in one
 //! file can change how imports in unchanged files resolve.
@@ -38,7 +44,13 @@ pub struct IndexOptions {
 impl Default for IndexOptions {
     fn default() -> Self {
         let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
-        IndexOptions { discover: DiscoverOptions::default(), jobs: cpus.min(8), git: true, max_commits: 20_000, full: false }
+        IndexOptions {
+            discover: DiscoverOptions::default(),
+            jobs: cpus.min(8),
+            git: true,
+            max_commits: 20_000,
+            full: false,
+        }
     }
 }
 
@@ -98,7 +110,8 @@ pub enum IndexError {
 /// `canonicalize` on Windows returns `\\?\C:\...`; the plain `C:\...` form is what people read
 /// and what git and other tools accept. UNC shares (`\\?\UNC\...`) keep the prefix.
 fn plain_path(p: PathBuf) -> PathBuf {
-    let plain = p.to_str().and_then(|s| s.strip_prefix(r"\\?\")).filter(|rest| !rest.starts_with("UNC\\")).map(PathBuf::from);
+    let plain =
+        p.to_str().and_then(|s| s.strip_prefix(r"\\?\")).filter(|rest| !rest.starts_with("UNC\\")).map(PathBuf::from);
     plain.unwrap_or(p)
 }
 
@@ -146,7 +159,9 @@ pub fn index_repository(repo: &Path, db: &Path, opts: &IndexOptions) -> Result<I
 
 fn run(repo: &Path, db: &Path, opts: &IndexOptions) -> Result<IndexReport, IndexError> {
     let mut t = Timer::new();
-    let repo = plain_path(repo.canonicalize().map_err(|_| discover::DiscoverError::NotADirectory(repo.display().to_string()))?);
+    let repo = plain_path(
+        repo.canonicalize().map_err(|_| discover::DiscoverError::NotADirectory(repo.display().to_string()))?,
+    );
     let mut store = Store::open(db)?;
     let found = discover::discover(&repo, &opts.discover)?;
     t.lap("discover");
@@ -183,7 +198,9 @@ fn run(repo: &Path, db: &Path, opts: &IndexOptions) -> Result<IndexReport, Index
             Work::Parse { content, .. } => Some((i, f, content)),
             _ => None,
         })
-        .map_init(Extractor::new, |ex, (i, f, content)| (i, ex.extract(f.lang, &f.path, content).map_err(|e| e.to_string())))
+        .map_init(Extractor::new, |ex, (i, f, content)| {
+            (i, ex.extract(f.lang, &f.path, content).map_err(|e| e.to_string()))
+        })
         .collect();
     t.lap("parse");
 
@@ -226,7 +243,8 @@ fn run(repo: &Path, db: &Path, opts: &IndexOptions) -> Result<IndexReport, Index
     let files = store.load_files()?;
     t.lap("load facts");
 
-    let list: Vec<(&str, crate::lang::Lang, &FileFacts)> = files.iter().map(|f| (f.path.as_str(), f.lang, &f.facts)).collect();
+    let list: Vec<(&str, crate::lang::Lang, &FileFacts)> =
+        files.iter().map(|f| (f.path.as_str(), f.lang, &f.facts)).collect();
     let layout = Layout::build(&repo, &list, &found.configs);
     let facts: Vec<&FileFacts> = files.iter().map(|f| &f.facts).collect();
     let linked = link::link(&layout, &facts);
@@ -302,7 +320,13 @@ fn unix_now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
-fn write_derived(store: &mut Store, ids: &[i64], facts: &[&FileFacts], linked: &Linked, a: &Analysis) -> Result<(), IndexError> {
+fn write_derived(
+    store: &mut Store,
+    ids: &[i64],
+    facts: &[&FileFacts],
+    linked: &Linked,
+    a: &Analysis,
+) -> Result<(), IndexError> {
     let id = |i: u32| ids[i as usize];
     let tx = store.conn_mut().transaction()?;
     tx.execute_batch(
@@ -317,7 +341,10 @@ fn write_derived(store: &mut Store, ids: &[i64], facts: &[&FileFacts], linked: &
             for (k, imp) in f.imports.iter().enumerate() {
                 let r = &linked.resolutions[fi][k];
                 let (detail, targets) = match r {
-                    Resolution::Files(t) => (None, Some(serde_json::to_string(&t.iter().map(|&x| id(x)).collect::<Vec<_>>()).unwrap_or_default())),
+                    Resolution::Files(t) => (
+                        None,
+                        Some(serde_json::to_string(&t.iter().map(|&x| id(x)).collect::<Vec<_>>()).unwrap_or_default()),
+                    ),
                     Resolution::External(name) => (Some(name.clone()), None),
                     Resolution::Unresolved(why) => (Some(why.clone()), None),
                     Resolution::Asset => (None, None),
@@ -340,7 +367,9 @@ fn write_derived(store: &mut Store, ids: &[i64], facts: &[&FileFacts], linked: &
                 ])?;
             }
         }
-        let mut st = tx.prepare("INSERT INTO file_edges(src, dst, imports, type_only, deferred, calls) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+        let mut st = tx.prepare(
+            "INSERT INTO file_edges(src, dst, imports, type_only, deferred, calls) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )?;
         for e in &linked.file_edges {
             st.execute(params![id(e.src), id(e.dst), e.imports, e.type_only, e.deferred, e.calls])?;
         }
@@ -349,7 +378,8 @@ fn write_derived(store: &mut Store, ids: &[i64], facts: &[&FileFacts], linked: &
              ON CONFLICT DO UPDATE SET count = count + excluded.count",
         )?;
         for e in &linked.symbol_edges {
-            let kind = serde_json::to_value(e.kind).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+            let kind =
+                serde_json::to_value(e.kind).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
             st.execute(params![
                 id(e.src_file),
                 e.src_ord.map(i64::from).unwrap_or(-1),
@@ -361,7 +391,8 @@ fn write_derived(store: &mut Store, ids: &[i64], facts: &[&FileFacts], linked: &
             ])?;
         }
         let mut dead_per_file: HashMap<u32, i64> = HashMap::new();
-        let mut st = tx.prepare("INSERT INTO dead_symbols(file_id, ord, confidence, reason) VALUES (?1, ?2, ?3, ?4)")?;
+        let mut st =
+            tx.prepare("INSERT INTO dead_symbols(file_id, ord, confidence, reason) VALUES (?1, ?2, ?3, ?4)")?;
         for d in &a.dead {
             let conf = match d.confidence {
                 analysis::DeadConfidence::High => "high",
@@ -386,7 +417,8 @@ fn write_derived(store: &mut Store, ids: &[i64], facts: &[&FileFacts], linked: &
                 orphans.get(&i32_).copied()
             ])?;
         }
-        let mut st = tx.prepare("INSERT INTO cycles(id, runtime, size, edges, files, sample) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+        let mut st =
+            tx.prepare("INSERT INTO cycles(id, runtime, size, edges, files, sample) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
         for c in &a.cycles {
             let files: Vec<i64> = c.files.iter().map(|&f| id(f)).collect();
             let sample: Vec<i64> = c.sample.iter().map(|&f| id(f)).collect();

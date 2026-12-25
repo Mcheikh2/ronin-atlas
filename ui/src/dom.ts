@@ -96,6 +96,10 @@ export const LANG_NAMES: Record<string, string> = {
 /** File names that many folders share: shown with their folder so that two of them can be told apart. */
 const COMMON_NAMES = /^(index|main|mod|lib|types|utils|constants|App|__init__|__main__|base|models|views|helpers|common|config|settings)\./;
 
+/** What a cycle is called when it closes only through imports that do not run while a file loads:
+ * type imports (erased by TypeScript, or under Python's TYPE_CHECKING) or imports inside a function. */
+export const SOFT_CYCLE = "type/deferred cycle";
+
 export function shortName(path: string): string {
   const base = basename(path);
   const parent = basename(dirname(path));

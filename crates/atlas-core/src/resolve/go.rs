@@ -14,7 +14,9 @@ impl GoModules {
         let mut mods = Vec::new();
         for rel in configs.iter().filter(|c| c.ends_with("go.mod")) {
             let Some(text) = read(rel) else { continue };
-            let module = text.lines().find_map(|l| l.trim().strip_prefix("module ").map(|m| m.trim().trim_matches('"').to_string()));
+            let module = text
+                .lines()
+                .find_map(|l| l.trim().strip_prefix("module ").map(|m| m.trim().trim_matches('"').to_string()));
             if let Some(m) = module {
                 mods.push((m, dirname(rel).to_string()));
             }

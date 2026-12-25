@@ -158,14 +158,14 @@ export async function evolutionView(ov: Overview, params: URLSearchParams): Prom
       {},
       h("h2", {}, "This history"),
       factsTable([
-        ["Commits read", commits],
+        ["Commits", commits],
         ["Authors", ov.git?.authors ?? 0],
         ["First commit read", date(t.periods[0].start_ts)],
         ["Latest commit", date(ov.git?.last_ts ?? null)],
         [`${bucket === "month" ? "Months" : "Weeks"} with commits`, `${fmt(t.periods.length)} of ${fmt(cols.length)}`],
       ]),
       boundary != null || ov.git?.shallow
-        ? h("p", { class: "note", style: "margin-top:10px" }, "A shallow clone: history before the dashed line was not cloned, so older work is missing and a file\u2019s first touch can be later than its creation.")
+        ? h("p", { class: "note", style: "margin-top:10px" }, "A shallow clone: history before the dashed line was not cloned, so older work is missing and a file\u2019s first touch can be later than its creation. The clone\u2019s oldest commit is not counted: without its parent it would show every file as added.")
         : null,
     ),
   );

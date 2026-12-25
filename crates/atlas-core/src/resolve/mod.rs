@@ -74,17 +74,8 @@ impl Layout {
         let packages = ecma::Packages::load(configs, &read);
         let py = python::PyRoots::build(&paths, &langs, configs);
         let go = go::GoModules::load(configs, &read);
-        let mut layout = Layout {
-            paths,
-            langs,
-            by_path,
-            dir_files,
-            ts,
-            packages,
-            py,
-            rust: rust::RustLayout::default(),
-            go,
-        };
+        let mut layout =
+            Layout { paths, langs, by_path, dir_files, ts, packages, py, rust: rust::RustLayout::default(), go };
         layout.rust = rust::RustLayout::build(&layout, files, configs, &read);
         layout
     }

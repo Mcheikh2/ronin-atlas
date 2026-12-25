@@ -46,20 +46,35 @@ fn typescript_fixture() {
         ])
     );
     let model = query::file_detail(&store, id_of(&store, "src/types/model.ts")).unwrap().unwrap();
-    let flags: Vec<(&str, bool, bool)> = model.imports.iter().map(|i| (i.spec.as_str(), i.type_only, i.elided)).collect();
+    let flags: Vec<(&str, bool, bool)> =
+        model.imports.iter().map(|i| (i.spec.as_str(), i.type_only, i.elided)).collect();
     assert_eq!(flags, vec![("./format", false, false), ("./schema", true, true)]);
+    // `import("./lazy")` inside App() runs when App is called, not when app.tsx loads: deferred.
+    let g = query::file_graph(&store).unwrap();
+    let (app, lazy) = (id_of(&store, "src/app.tsx"), id_of(&store, "src/lazy.ts"));
+    let e = g.edges.iter().find(|e| e.s == app && e.t == lazy).unwrap();
+    assert!(e.deferred && !e.type_only && !e.cycle);
+    assert_eq!(g.edges.iter().filter(|e| e.deferred && !e.type_only).count(), 1);
     assert_eq!((r.runtime_cycles, r.cycles_with_type_imports), (1, 1));
     let sample: Vec<String> = query::cycles(&store, false).unwrap()[0].sample.iter().map(|f| f.path.clone()).collect();
     assert_eq!(sample.len(), 3);
 
     assert_eq!(
         dead(&store),
-        set(&[d("src/cycle/c.ts", "deadHelper", "high"), d("src/ui/icons.tsx", "UnusedIcon", "medium"), d("src/orphan.ts", "lonely", "medium")])
+        set(&[
+            d("src/cycle/c.ts", "deadHelper", "high"),
+            d("src/ui/icons.tsx", "UnusedIcon", "medium"),
+            d("src/orphan.ts", "lonely", "medium")
+        ])
     );
     assert_eq!(orphans(&store), set(&["src/orphan.ts".to_string()]));
     assert_eq!(
         statuses(&store),
-        set(&[st("src/app.tsx", "react", "external"), st("src/app.tsx", "./styles.css", "asset"), st("src/main.ts", "./missing", "unresolved")])
+        set(&[
+            st("src/app.tsx", "react", "external"),
+            st("src/app.tsx", "./styles.css", "asset"),
+            st("src/main.ts", "./missing", "unresolved")
+        ])
     );
     let unresolved = query::unresolved(&store, 10).unwrap();
     assert_eq!(unresolved.len(), 1);
@@ -82,7 +97,9 @@ fn typescript_complexity_and_symbols() {
     assert_eq!(dead.dead.as_ref().unwrap().confidence, "high");
 
     let g = query::symbol_graph(&store, id_of(&store, "src/cycle/c.ts")).unwrap().unwrap();
-    let key = |path: &str, name: &str| g.nodes.iter().find(|n| n.path == path && n.name == name).unwrap_or_else(|| panic!("{name}")).key.clone();
+    let key = |path: &str, name: &str| {
+        g.nodes.iter().find(|n| n.path == path && n.name == name).unwrap_or_else(|| panic!("{name}")).key.clone()
+    };
     let has = |s: &str, t: &str, conf: &str| g.edges.iter().any(|e| e.s == s && e.t == t && e.confidence == conf);
     assert!(has(&key("src/cycle/c.ts", "c"), &key("src/cycle/c.ts", "helper"), "local"));
     assert!(has(&key("src/cycle/c.ts", "c"), &key("src/cycle/a.ts", "a"), "import"));
@@ -101,10 +118,33 @@ fn typescript_impact() {
 
     // format.ts only reaches model.ts through `import type`: impact differs with and without types.
     let model = id_of(&store, "src/types/model.ts");
-    let runtime: Vec<String> = query::impact(&store, ImpactTarget::File(model), false).unwrap().unwrap().affected.into_iter().map(|a| a.file.path).collect();
-    let with_types: Vec<String> = query::impact(&store, ImpactTarget::File(model), true).unwrap().unwrap().affected.into_iter().map(|a| a.file.path).collect();
+    let runtime: Vec<String> = query::impact(&store, ImpactTarget::File(model), false)
+        .unwrap()
+        .unwrap()
+        .affected
+        .into_iter()
+        .map(|a| a.file.path)
+        .collect();
+    let with_types: Vec<String> = query::impact(&store, ImpactTarget::File(model), true)
+        .unwrap()
+        .unwrap()
+        .affected
+        .into_iter()
+        .map(|a| a.file.path)
+        .collect();
     assert_eq!(runtime, vec!["src/main.ts"]);
     assert_eq!(with_types, vec!["src/main.ts", "src/types/format.ts", "src/types/schema.ts"]);
+
+    // A deferred import still runs once its function is called, so impact follows it.
+    let lazy = id_of(&store, "src/lazy.ts");
+    let reached: Vec<String> = query::impact(&store, ImpactTarget::File(lazy), false)
+        .unwrap()
+        .unwrap()
+        .affected
+        .into_iter()
+        .map(|a| a.file.path)
+        .collect();
+    assert_eq!(reached, vec!["src/app.tsx", "src/main.ts"]);
 
     // Symbol impact follows resolved calls: formatUser <- describe <- start <- main.ts module code.
     let format = id_of(&store, "src/types/format.ts");
@@ -114,7 +154,10 @@ fn typescript_impact() {
     let syms: Vec<(String, u32)> = imp.symbols.iter().map(|s| (s.name.clone(), s.distance)).collect();
     assert!(syms.contains(&("describe".into(), 1)), "{syms:?}");
     assert!(syms.contains(&("start".into(), 2)), "{syms:?}");
-    assert_eq!(imp.affected.iter().map(|a| a.file.path.as_str()).collect::<Vec<_>>(), vec!["src/types/model.ts", "src/main.ts"]);
+    assert_eq!(
+        imp.affected.iter().map(|a| a.file.path.as_str()).collect::<Vec<_>>(),
+        vec!["src/types/model.ts", "src/main.ts"]
+    );
 
     assert!(query::impact(&store, ImpactTarget::File(9_999), false).unwrap().is_none());
     assert!(query::impact(&store, ImpactTarget::Symbol(format, 9_999), false).unwrap().is_none());
@@ -157,7 +200,13 @@ fn python_fixture() {
     // A deferred import still runs, so a change to cart.py reaches inventory.py; the type-only
     // import of pricing.py does not count unless type imports are followed.
     let reached = |types: bool| -> BTreeSet<String> {
-        query::impact(&store, ImpactTarget::File(cart), types).unwrap().unwrap().affected.into_iter().map(|a| a.file.path).collect()
+        query::impact(&store, ImpactTarget::File(cart), types)
+            .unwrap()
+            .unwrap()
+            .affected
+            .into_iter()
+            .map(|a| a.file.path)
+            .collect()
     };
     assert!(reached(false).contains("shop/inventory.py") && !reached(false).contains("shop/pricing.py"));
     assert!(reached(true).contains("shop/pricing.py"));
@@ -188,7 +237,10 @@ fn python_fixture() {
 
     let run = query::file_detail(&store, id_of(&store, "shop/cart.py")).unwrap().unwrap();
     let checkout = run.symbols.iter().find(|s| s.name == "checkout").unwrap();
-    assert_eq!((checkout.kind.as_str(), checkout.container.as_deref(), checkout.complexity), ("method", Some("Cart"), 2));
+    assert_eq!(
+        (checkout.kind.as_str(), checkout.container.as_deref(), checkout.complexity),
+        ("method", Some("Cart"), 2)
+    );
 }
 
 #[test]
@@ -211,9 +263,16 @@ fn rust_fixture() {
     // Only the two edges inside the cycle are cycle edges; parse.rs -> util.rs leaves it.
     let g = query::file_graph(&store).unwrap();
     let path = |id: i64| g.nodes.iter().find(|n| n.id == id).unwrap().path.clone();
-    let mut in_cycle: Vec<(String, String)> = g.edges.iter().filter(|e| e.cycle).map(|e| (path(e.s), path(e.t))).collect();
+    let mut in_cycle: Vec<(String, String)> =
+        g.edges.iter().filter(|e| e.cycle).map(|e| (path(e.s), path(e.t))).collect();
     in_cycle.sort();
-    assert_eq!(in_cycle, vec![("src/graph.rs".to_string(), "src/parse.rs".to_string()), ("src/parse.rs".to_string(), "src/graph.rs".to_string())]);
+    assert_eq!(
+        in_cycle,
+        vec![
+            ("src/graph.rs".to_string(), "src/parse.rs".to_string()),
+            ("src/parse.rs".to_string(), "src/graph.rs".to_string())
+        ]
+    );
     assert_eq!(g.edges.iter().filter(|e| e.cycle_all).count(), 2);
     // `run` is public API of lib.rs, `default` implements a trait and `parses_nothing` is a test:
     // none of them is a candidate.
@@ -226,7 +285,8 @@ fn rust_fixture() {
             d("src/orphan.rs", "not_compiled", "medium"),
         ])
     );
-    let reasons: Vec<(String, String)> = query::dead_code(&store, 100).unwrap().orphans.into_iter().map(|o| (o.file.path, o.reason)).collect();
+    let reasons: Vec<(String, String)> =
+        query::dead_code(&store, 100).unwrap().orphans.into_iter().map(|o| (o.file.path, o.reason)).collect();
     assert_eq!(reasons.len(), 1);
     assert_eq!(reasons[0].0, "src/orphan.rs");
     assert!(reasons[0].1.contains("mod"), "{}", reasons[0].1);
@@ -245,9 +305,18 @@ fn go_fixture() {
     assert_eq!(ix.report.files, 4);
     let store = ix.store();
     // main.go imports the whole package, but only store.go is used, so only that edge is drawn.
-    assert_eq!(edges(&store), set(&[edge("cmd/app/main.go", "internal/store/store.go"), edge("internal/store/store.go", "internal/store/seed.go")]));
+    assert_eq!(
+        edges(&store),
+        set(&[
+            edge("cmd/app/main.go", "internal/store/store.go"),
+            edge("internal/store/store.go", "internal/store/seed.go")
+        ])
+    );
     assert!(cycles(&store).is_empty());
-    assert_eq!(dead(&store), set(&[d("internal/store/seed.go", "unusedSeed", "high"), d("internal/store/legacy.go", "Legacy", "medium")]));
+    assert_eq!(
+        dead(&store),
+        set(&[d("internal/store/seed.go", "unusedSeed", "high"), d("internal/store/legacy.go", "Legacy", "medium")])
+    );
     assert_eq!(statuses(&store), set(&[st("cmd/app/main.go", "fmt", "external")]));
     let store_go = query::file_detail(&store, id_of(&store, "internal/store/store.go")).unwrap().unwrap();
     let count = store_go.symbols.iter().find(|s| s.name == "Count").unwrap();
@@ -259,7 +328,10 @@ fn overview_hotspots_search() {
     let ix = index_fixture("ts-app");
     let store = ix.store();
     let o = query::overview(&store).unwrap();
-    assert_eq!((o.files, o.runtime_cycles, o.files_in_runtime_cycles, o.cycles_with_type_imports, o.orphans), (13, 1, 3, 1, 1));
+    assert_eq!(
+        (o.files, o.runtime_cycles, o.files_in_runtime_cycles, o.cycles_with_type_imports, o.orphans),
+        (13, 1, 3, 1, 1)
+    );
     assert_eq!((o.dead_candidates, o.dead_high), (3, 1));
     assert_eq!((o.imports.unresolved, o.imports.external, o.imports.asset), (1, 1, 1));
     assert!(o.git.is_none());
@@ -293,9 +365,15 @@ fn declarations_and_object_methods_are_not_dead() {
     };
     write("src/global.d.ts", "interface Clipboard { extra: number }\ndeclare const VERSION: string;\n");
     write("src/env.ts", "declare global {\n  interface Window { atlas: number }\n}\nexport const env = 1;\n");
-    write("src/plugin.ts", "export const plugin = {\n  name: \"p\",\n  transform(code: string) {\n    return code;\n  },\n};\n");
+    write(
+        "src/plugin.ts",
+        "export const plugin = {\n  name: \"p\",\n  transform(code: string) {\n    return code;\n  },\n};\n",
+    );
     write("src/dead.ts", "function unused(): number {\n  return 1;\n}\nexport const used = 2;\n");
-    write("src/main.ts", "import { env } from \"./env\";\nimport { plugin } from \"./plugin\";\nimport { used } from \"./dead\";\nconsole.log(env, plugin, used);\n");
+    write(
+        "src/main.ts",
+        "import { env } from \"./env\";\nimport { plugin } from \"./plugin\";\nimport { used } from \"./dead\";\nconsole.log(env, plugin, used);\n",
+    );
     let db = dir.path().join("atlas.db");
     let report = atlas_core::index::index_repository(&repo, &db, &no_git()).unwrap();
     assert_eq!(report.files, 5);

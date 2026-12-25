@@ -46,9 +46,9 @@ impl Rules for Python {
                         "attribute" => {
                             if let Some(attr) = f.child_by_field_name("attribute") {
                                 let name = w.text(attr);
-                                let q = f.child_by_field_name("object").and_then(|o| match o.kind() {
-                                    "identifier" | "attribute" => Some(w.text(o)),
-                                    _ => Some("?"),
+                                let q = f.child_by_field_name("object").map(|o| match o.kind() {
+                                    "identifier" | "attribute" => w.text(o),
+                                    _ => "?",
                                 });
                                 w.add_call(node, name, q, CallKind::Call);
                             }
@@ -81,7 +81,12 @@ impl Rules for Python {
     fn is_nesting(&self, node: Node<'_>) -> bool {
         matches!(
             node.kind(),
-            "if_statement" | "for_statement" | "while_statement" | "try_statement" | "with_statement" | "match_statement"
+            "if_statement"
+                | "for_statement"
+                | "while_statement"
+                | "try_statement"
+                | "with_statement"
+                | "match_statement"
         )
     }
 
@@ -118,10 +123,7 @@ fn function(w: &mut Walker<'_>, node: Node<'_>) {
     if decorated {
         p = p.and_then(|n| n.parent());
     }
-    let class = p
-        .filter(|n| n.kind() == "block")
-        .and_then(|b| b.parent())
-        .filter(|n| n.kind() == "class_definition");
+    let class = p.filter(|n| n.kind() == "block").and_then(|b| b.parent()).filter(|n| n.kind() == "class_definition");
     let kind = if class.is_some() { SymbolKind::Method } else { SymbolKind::Function };
     let mut f = 0;
     if decorated {
@@ -130,9 +132,8 @@ fn function(w: &mut Walker<'_>, node: Node<'_>) {
     if name.starts_with("__") && name.ends_with("__") {
         f |= flags::ENTRY;
     }
-    let in_test_class = class
-        .and_then(|c| c.child_by_field_name("name"))
-        .is_some_and(|n| w.text(n).starts_with("Test"));
+    let in_test_class =
+        class.and_then(|c| c.child_by_field_name("name")).is_some_and(|n| w.text(n).starts_with("Test"));
     if name.starts_with("test") && (w.test_file || in_test_class) {
         f |= flags::TEST;
     }

@@ -175,12 +175,18 @@ async fn cycles(State(st): State<AppState>, Query(p): Query<TypesParam>) -> ApiR
 
 async fn file_detail(State(st): State<AppState>, Path(id): Path<String>) -> ApiResult<query::FileDetail> {
     let id = parse_id(&id, "file id")?;
-    with_store(&st, move |s| query::file_detail(s, id)?.ok_or_else(|| ApiError::NotFound(format!("no file with id {id}")))).await
+    with_store(&st, move |s| {
+        query::file_detail(s, id)?.ok_or_else(|| ApiError::NotFound(format!("no file with id {id}")))
+    })
+    .await
 }
 
 async fn file_symbols(State(st): State<AppState>, Path(id): Path<String>) -> ApiResult<query::SymbolGraph> {
     let id = parse_id(&id, "file id")?;
-    with_store(&st, move |s| query::symbol_graph(s, id)?.ok_or_else(|| ApiError::NotFound(format!("no file with id {id}")))).await
+    with_store(&st, move |s| {
+        query::symbol_graph(s, id)?.ok_or_else(|| ApiError::NotFound(format!("no file with id {id}")))
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -226,7 +232,11 @@ async fn impact(State(st): State<AppState>, Query(p): Query<ImpactParams>) -> Ap
     with_store(&st, move |s| {
         let id = match (file, path) {
             (Some(id), _) => id,
-            (None, Some(path)) => query::file_by_path(s, &path)?.ok_or_else(|| ApiError::NotFound(format!("{path} is not in the index")))?.id,
+            (None, Some(path)) => {
+                query::file_by_path(s, &path)?
+                    .ok_or_else(|| ApiError::NotFound(format!("{path} is not in the index")))?
+                    .id
+            }
             (None, None) => return Err(ApiError::BadRequest("pass file=<id> or path=<repository path>".into())),
         };
         let target = match symbol {
@@ -258,7 +268,10 @@ async fn dead(State(st): State<AppState>, Query(p): Query<LimitParam>) -> ApiRes
     with_store(&st, move |s| Ok(query::dead_code(s, n)?)).await
 }
 
-async fn unresolved(State(st): State<AppState>, Query(p): Query<LimitParam>) -> ApiResult<Vec<query::UnresolvedImport>> {
+async fn unresolved(
+    State(st): State<AppState>,
+    Query(p): Query<LimitParam>,
+) -> ApiResult<Vec<query::UnresolvedImport>> {
     let n = limit(p.limit, 500);
     with_store(&st, move |s| Ok(query::unresolved(s, n)?)).await
 }
@@ -358,10 +371,12 @@ async fn host_guard(State(st): State<AppState>, req: Request, next: Next) -> Res
     let host = req.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
     let name = host_name(host);
     if !st.0.allowed_hosts.contains(&name) {
-        return (StatusCode::FORBIDDEN, Json(ErrorBody { error: format!("host {host:?} is not served here") })).into_response();
+        return (StatusCode::FORBIDDEN, Json(ErrorBody { error: format!("host {host:?} is not served here") }))
+            .into_response();
     }
     if req.method() != Method::GET && req.method() != Method::HEAD {
-        return (StatusCode::METHOD_NOT_ALLOWED, Json(ErrorBody { error: "the API is read-only".into() })).into_response();
+        return (StatusCode::METHOD_NOT_ALLOWED, Json(ErrorBody { error: "the API is read-only".into() }))
+            .into_response();
     }
     let mut res = next.run(req).await;
     let h = res.headers_mut();
@@ -415,7 +430,8 @@ where
     }
     let addr = SocketAddr::new(cfg.host, cfg.port);
     let listener = tokio::net::TcpListener::bind(addr).await.map_err(|source| {
-        let hint = if source.kind() == std::io::ErrorKind::AddrInUse { " (the port is taken; pass --port)" } else { "" };
+        let hint =
+            if source.kind() == std::io::ErrorKind::AddrInUse { " (the port is taken; pass --port)" } else { "" };
         ServerError::Bind { addr, source, hint }
     })?;
     let state = AppState::new(cfg.db.clone(), cfg.ui_dir.clone(), cfg.host);

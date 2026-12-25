@@ -22,7 +22,10 @@ impl PyRoots {
                 roots.push(r);
             }
         };
-        for c in configs.iter().filter(|c| c.ends_with("pyproject.toml") || c.ends_with("setup.py") || c.ends_with("setup.cfg")) {
+        for c in configs
+            .iter()
+            .filter(|c| c.ends_with("pyproject.toml") || c.ends_with("setup.py") || c.ends_with("setup.cfg"))
+        {
             let d = dirname(c).to_string();
             let src = if d.is_empty() { "src".to_string() } else { format!("{d}/src") };
             push(d, &mut roots);
@@ -50,8 +53,16 @@ impl PyRoots {
 /// `a.b` under `root` as `a/b.py`, `a/b.pyi` or `a/b/__init__.py`.
 fn module_file(layout: &Layout, root: &str, dotted: &str) -> Option<u32> {
     let rel = dotted.replace('.', "/");
-    let base = if root.is_empty() { rel } else if rel.is_empty() { root.to_string() } else { format!("{root}/{rel}") };
-    for candidate in [format!("{base}.py"), format!("{base}.pyi"), format!("{base}/__init__.py"), format!("{base}/__init__.pyi")] {
+    let base = if root.is_empty() {
+        rel
+    } else if rel.is_empty() {
+        root.to_string()
+    } else {
+        format!("{root}/{rel}")
+    };
+    for candidate in
+        [format!("{base}.py"), format!("{base}.pyi"), format!("{base}/__init__.py"), format!("{base}/__init__.pyi")]
+    {
         if let Some(id) = layout.file_id(&candidate) {
             return Some(id);
         }
@@ -80,8 +91,10 @@ pub(super) fn resolve(layout: &Layout, from: u32, imp: &Import) -> Resolution {
             }
             base = dirname(&base).to_string();
         }
-        let module_dir = if imp.spec.is_empty() { Some(base.clone()) } else { join(&base, &imp.spec.replace('.', "/")) };
-        let module = if imp.spec.is_empty() { package_init(layout, &base) } else { module_file(layout, &base, &imp.spec) };
+        let module_dir =
+            if imp.spec.is_empty() { Some(base.clone()) } else { join(&base, &imp.spec.replace('.', "/")) };
+        let module =
+            if imp.spec.is_empty() { package_init(layout, &base) } else { module_file(layout, &base, &imp.spec) };
         for b in &imp.bindings {
             let sub = module_dir.as_deref().and_then(|d| module_file(layout, d, &b.imported));
             match (sub, module) {
@@ -90,8 +103,11 @@ pub(super) fn resolve(layout: &Layout, from: u32, imp: &Import) -> Resolution {
                 _ => {}
             }
         }
-        if (imp.bindings.is_empty() || files.is_empty()) && module.is_some() {
-            add(module.expect("checked"), &mut files);
+        // Nested rather than a let chain: the crate's MSRV (1.85) predates let chains.
+        if let Some(m) = module {
+            if imp.bindings.is_empty() || files.is_empty() {
+                add(m, &mut files);
+            }
         }
         return if files.is_empty() {
             Resolution::Unresolved(format!("no module {}{}", ".".repeat(imp.level as usize), imp.spec))

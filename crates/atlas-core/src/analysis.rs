@@ -124,8 +124,25 @@ fn is_entry_file(path: &str) -> bool {
     let stem = base.split('.').next().unwrap_or(base);
     matches!(
         stem,
-        "main" | "index" | "app" | "App" | "cli" | "server" | "setup" | "manage" | "wsgi" | "asgi" | "__main__"
-            | "__init__" | "conftest" | "build" | "lib" | "mod" | "worker" | "sw" | "serviceWorker"
+        "main"
+            | "index"
+            | "app"
+            | "App"
+            | "cli"
+            | "server"
+            | "setup"
+            | "manage"
+            | "wsgi"
+            | "asgi"
+            | "__main__"
+            | "__init__"
+            | "conftest"
+            | "build"
+            | "lib"
+            | "mod"
+            | "worker"
+            | "sw"
+            | "serviceWorker"
     ) || base.contains("config")
         || base.ends_with(".d.ts")
         || base.contains(".stories.")
@@ -138,7 +155,8 @@ pub fn analyse(layout: &Layout, facts: &[&FileFacts], linked: &Linked) -> Analys
     let mut next_id = 0;
     let mut cycle_runtime = vec![None; n];
     let mut cycle_all = vec![None; n];
-    let mut cycles = cycles_of(&runtime, &runtime.tarjan_scc(), true, &mut next_id, &mut cycle_runtime, &HashMap::new());
+    let mut cycles =
+        cycles_of(&runtime, &runtime.tarjan_scc(), true, &mut next_id, &mut cycle_runtime, &HashMap::new());
     // With type-only and deferred imports counted, list only the tangles that differ from a runtime cycle.
     let known: HashMap<Vec<u32>, u32> = cycles
         .iter()
@@ -167,12 +185,18 @@ pub fn analyse(layout: &Layout, facts: &[&FileFacts], linked: &Linked) -> Analys
         match f.lang {
             Lang::Rust => {
                 if !is_rust_root(path) {
-                    orphans.push(OrphanFile { file: i as u32, reason: "no mod declaration reaches it: it is not compiled" });
+                    orphans.push(OrphanFile {
+                        file: i as u32,
+                        reason: "no mod declaration reaches it: it is not compiled",
+                    });
                 }
             }
             Lang::TypeScript | Lang::Tsx | Lang::JavaScript | Lang::Python => {
                 if !is_entry_file(path) {
-                    orphans.push(OrphanFile { file: i as u32, reason: "no file imports it and it is not a conventional entry point" });
+                    orphans.push(OrphanFile {
+                        file: i as u32,
+                        reason: "no file imports it and it is not a conventional entry point",
+                    });
                 }
             }
             Lang::Go => {}
@@ -211,7 +235,13 @@ fn dead_symbols(layout: &Layout, facts: &[&FileFacts], linked: &Linked) -> Vec<D
             users.entry(name.as_str()).or_default().push((fi as u32, *caller));
         }
     }
-    let exempt = flags::TEST | flags::ENTRY | flags::DECORATED | flags::TRAIT_IMPL | flags::DEFAULT_EXPORT | flags::AMBIENT | flags::OBJECT_MEMBER;
+    let exempt = flags::TEST
+        | flags::ENTRY
+        | flags::DECORATED
+        | flags::TRAIT_IMPL
+        | flags::DEFAULT_EXPORT
+        | flags::AMBIENT
+        | flags::OBJECT_MEMBER;
     let mut out = Vec::new();
     for (fi, f) in facts.iter().enumerate() {
         let fi = fi as u32;

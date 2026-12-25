@@ -16,11 +16,7 @@ fn main() {
         let node = cursor.node();
         if node.is_named() {
             let field = cursor.field_name().map(|f| format!("{f}: ")).unwrap_or_default();
-            let text = if node.child_count() == 0 {
-                format!(" {:?}", &src[node.byte_range()])
-            } else {
-                String::new()
-            };
+            let text = if node.child_count() == 0 { format!(" {:?}", &src[node.byte_range()]) } else { String::new() };
             println!("{}{}{} [{}]{}", "  ".repeat(depth), field, node.kind(), node.start_position().row + 1, text);
         }
         if cursor.goto_first_child() {

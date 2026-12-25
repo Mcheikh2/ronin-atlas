@@ -40,14 +40,16 @@ fn package_name(toml: &str) -> Option<String> {
 
 fn is_root(rel: &str) -> bool {
     let parts: Vec<&str> = rel.split('/').collect();
-    match parts.as_slice() {
-        ["src", "lib.rs"] | ["src", "main.rs"] | ["build.rs"] => true,
-        ["src", "bin", _] => true,
-        ["src", "bin", _, "main.rs"] => true,
-        ["tests" | "examples" | "benches", _] => true,
-        ["tests" | "examples" | "benches", _, "main.rs"] => true,
-        _ => false,
-    }
+    matches!(
+        parts.as_slice(),
+        ["src", "lib.rs"]
+            | ["src", "main.rs"]
+            | ["build.rs"]
+            | ["src", "bin", _]
+            | ["src", "bin", _, "main.rs"]
+            | ["tests" | "examples" | "benches", _]
+            | ["tests" | "examples" | "benches", _, "main.rs"]
+    )
 }
 
 /// The folder in which `mod x;` declared by `file` looks for `x.rs` / `x/mod.rs`.
@@ -277,7 +279,10 @@ mod tests {
 
     #[test]
     fn cargo_names_and_roots() {
-        assert_eq!(package_name("[package]\nname = \"atlas-core\"\nversion = \"0.1\"\n").as_deref(), Some("atlas-core"));
+        assert_eq!(
+            package_name("[package]\nname = \"atlas-core\"\nversion = \"0.1\"\n").as_deref(),
+            Some("atlas-core")
+        );
         assert_eq!(package_name("[workspace]\nmembers = []\n"), None);
         assert!(is_root("src/lib.rs") && is_root("src/bin/tool.rs") && is_root("tests/e2e.rs"));
         assert!(!is_root("src/graph.rs") && !is_root("src/a/mod.rs"));

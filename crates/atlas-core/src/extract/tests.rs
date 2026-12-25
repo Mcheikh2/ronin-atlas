@@ -88,12 +88,8 @@ fn typescript_imports() {
 fn typescript_calls() {
     let f = facts(Lang::Tsx, "src/App.tsx", TSX);
     let app = f.symbols.iter().position(|s| s.name == "App").map(|i| i as u32);
-    let names: Vec<(&str, Option<&str>, CallKind)> = f
-        .calls
-        .iter()
-        .filter(|c| c.caller == app)
-        .map(|c| (c.name.as_str(), c.qualifier.as_deref(), c.kind))
-        .collect();
+    let names: Vec<(&str, Option<&str>, CallKind)> =
+        f.calls.iter().filter(|c| c.caller == app).map(|c| (c.name.as_str(), c.qualifier.as_deref(), c.kind)).collect();
     assert!(names.contains(&("useS", None, CallKind::Call)));
     assert!(names.contains(&("Panel", None, CallKind::Jsx)));
     assert!(names.contains(&("Item", None, CallKind::Jsx)));
@@ -180,8 +176,12 @@ fn main() {}
 #[test]
 fn rust_facts() {
     let f = facts(Lang::Rust, "src/lib.rs", RS);
-    let mods: Vec<(&str, &[String])> =
-        f.imports.iter().filter(|i| i.kind == ImportKind::RustMod).map(|i| (i.spec.as_str(), i.scope.as_slice())).collect();
+    let mods: Vec<(&str, &[String])> = f
+        .imports
+        .iter()
+        .filter(|i| i.kind == ImportKind::RustMod)
+        .map(|i| (i.spec.as_str(), i.scope.as_slice()))
+        .collect();
     assert_eq!(mods.len(), 2);
     assert_eq!(mods[0].0, "inner");
     assert_eq!((mods[1].0, mods[1].1.to_vec()), ("deep", vec!["outer".to_string()]));
@@ -337,6 +337,39 @@ interface Local { a: number }
     let draw = sym(&f, "draw");
     assert!(!draw.has(flags::OBJECT_MEMBER) && !draw.has(flags::AMBIENT));
     assert!(!sym(&f, "Local").has(flags::AMBIENT));
+}
+
+#[test]
+fn ecmascript_imports_inside_functions_are_deferred() {
+    let src = r#"const a = require("./a");
+void import("./b");
+function f() { return require("./c"); }
+const g = () => import("./d");
+const h = function () { return import("./e"); };
+class K { m() { return import("./f"); } static s = require("./g"); get p() { return require("./h"); } }
+function* gen() { yield import("./i"); }
+export const routes = [{ path: "/", load: () => import("./j") }];
+"#;
+    for lang in [Lang::TypeScript, Lang::JavaScript] {
+        let f = facts(lang, "src/deferred.ts", src);
+        let flags: Vec<(&str, bool)> = f.imports.iter().map(|i| (i.spec.as_str(), i.deferred)).collect();
+        assert_eq!(
+            flags,
+            vec![
+                ("./a", false),
+                ("./b", false),
+                ("./c", true),
+                ("./d", true),
+                ("./e", true),
+                ("./f", true),
+                ("./g", false),
+                ("./h", true),
+                ("./i", true),
+                ("./j", true),
+            ],
+            "{lang:?}"
+        );
+    }
 }
 
 #[test]

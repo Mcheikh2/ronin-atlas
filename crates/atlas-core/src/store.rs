@@ -13,7 +13,7 @@ use crate::model::FileFacts;
 
 /// Bumped whenever a table or the meaning of a column changes, and whenever extraction changes what
 /// it records (the stored facts of unchanged files are reused, so they must come from the same rules).
-pub const SCHEMA_VERSION: i32 = 4;
+pub const SCHEMA_VERSION: i32 = 5;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -153,8 +153,19 @@ CREATE INDEX IF NOT EXISTS cochange_b ON cochange(b);
 "#;
 
 const TABLES: &[&str] = &[
-    "meta", "files", "symbols", "imports", "file_edges", "symbol_edges", "file_metrics", "cycles", "dead_symbols",
-    "commits", "changes", "file_history", "cochange",
+    "meta",
+    "files",
+    "symbols",
+    "imports",
+    "file_edges",
+    "symbol_edges",
+    "file_metrics",
+    "cycles",
+    "dead_symbols",
+    "commits",
+    "changes",
+    "file_history",
+    "cochange",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -216,7 +227,8 @@ impl Store {
         if !path.is_file() {
             return Err(StoreError::Missing(path.display().to_string()));
         }
-        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        let conn =
+            Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
         let version: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version != SCHEMA_VERSION {
             return Err(StoreError::Version(path.display().to_string(), version, SCHEMA_VERSION));
@@ -237,7 +249,10 @@ impl Store {
     }
 
     pub fn set_meta(&self, key: &str, value: &str) -> Result<(), StoreError> {
-        self.conn.execute("INSERT INTO meta(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value", params![key, value])?;
+        self.conn.execute(
+            "INSERT INTO meta(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
         Ok(())
     }
 
@@ -245,7 +260,10 @@ impl Store {
     pub fn file_states(&self) -> Result<HashMap<String, FileState>, StoreError> {
         let mut stmt = self.conn.prepare("SELECT path, id, size, mtime_ns, hash FROM files")?;
         let rows = stmt.query_map([], |r| {
-            Ok((r.get::<_, String>(0)?, FileState { id: r.get(1)?, size: r.get(2)?, mtime_ns: r.get(3)?, hash: r.get(4)? }))
+            Ok((
+                r.get::<_, String>(0)?,
+                FileState { id: r.get(1)?, size: r.get(2)?, mtime_ns: r.get(3)?, hash: r.get(4)? },
+            ))
         })?;
         Ok(rows.collect::<Result<HashMap<_, _>, _>>()?)
     }

@@ -9,13 +9,28 @@ pub(crate) struct RustRules;
 
 /// Attributes that do not hand a function to a framework or the compiler as an entry point.
 const PLAIN_ATTRIBUTES: &[&str] = &[
-    "doc", "allow", "deny", "warn", "forbid", "expect", "inline", "must_use", "cfg", "cfg_attr", "deprecated",
-    "track_caller", "cold", "derive", "non_exhaustive", "repr", "rustfmt::skip", "clippy",
+    "doc",
+    "allow",
+    "deny",
+    "warn",
+    "forbid",
+    "expect",
+    "inline",
+    "must_use",
+    "cfg",
+    "cfg_attr",
+    "deprecated",
+    "track_caller",
+    "cold",
+    "derive",
+    "non_exhaustive",
+    "repr",
+    "rustfmt::skip",
+    "clippy",
 ];
 const TEST_ATTRIBUTES: &[&str] = &["test", "bench", "rstest", "quickcheck", "proptest"];
-const ENTRY_ATTRIBUTES: &[&str] = &[
-    "main", "no_mangle", "export_name", "proc_macro", "proc_macro_derive", "proc_macro_attribute", "wasm_bindgen",
-];
+const ENTRY_ATTRIBUTES: &[&str] =
+    &["main", "no_mangle", "export_name", "proc_macro", "proc_macro_derive", "proc_macro_attribute", "wasm_bindgen"];
 
 impl Rules for RustRules {
     fn enter<'t>(&self, w: &mut Walker<'_>, node: Node<'t>) -> bool {
@@ -53,13 +68,10 @@ impl Rules for RustRules {
             "macro_definition" => type_item(w, node, SymbolKind::Macro),
             "const_item" | "static_item" => {
                 let module_level = node.parent().is_some_and(|p| {
-                    p.kind() == "source_file" || (p.kind() == "declaration_list" && p.parent().is_some_and(|g| g.kind() == "mod_item"))
+                    p.kind() == "source_file"
+                        || (p.kind() == "declaration_list" && p.parent().is_some_and(|g| g.kind() == "mod_item"))
                 });
-                if module_level {
-                    type_item(w, node, SymbolKind::Variable)
-                } else {
-                    true
-                }
+                if module_level { type_item(w, node, SymbolKind::Variable) } else { true }
             }
             "impl_item" => {
                 let ty = node.child_by_field_name("type").map(|t| base_type_name(w.text(t))).unwrap_or_default();
@@ -179,11 +191,8 @@ fn type_item(w: &mut Walker<'_>, node: Node<'_>, kind: SymbolKind) -> bool {
 
 fn function(w: &mut Walker<'_>, node: Node<'_>) {
     let Some(name) = w.field_text(node, "name") else { return };
-    let in_body_of = node
-        .parent()
-        .filter(|p| p.kind() == "declaration_list")
-        .and_then(|p| p.parent())
-        .map(|g| g.kind());
+    let in_body_of =
+        node.parent().filter(|p| p.kind() == "declaration_list").and_then(|p| p.parent()).map(|g| g.kind());
     let kind = match in_body_of {
         Some("impl_item") | Some("trait_item") => SymbolKind::Method,
         _ => SymbolKind::Function,
@@ -227,9 +236,9 @@ fn call_target(w: &mut Walker<'_>, site: Node<'_>, f: Node<'_>) {
         }
         "field_expression" => {
             let Some(name) = w.field_text(f, "field") else { return };
-            let q = f.child_by_field_name("value").and_then(|v| match v.kind() {
-                "identifier" | "self" | "field_expression" => Some(w.text(v)),
-                _ => Some("?"),
+            let q = f.child_by_field_name("value").map(|v| match v.kind() {
+                "identifier" | "self" | "field_expression" => w.text(v),
+                _ => "?",
             });
             w.add_call(site, name, q, CallKind::Call);
         }

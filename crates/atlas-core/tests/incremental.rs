@@ -81,7 +81,10 @@ fn excluded_and_skipped_files() {
     assert_eq!(r.skipped, 2, "vendor.min.js and the 1.5 MB file are skipped");
     let broken = atlas_core::query::files(&store).unwrap().into_iter().find(|f| f.path == "src/broken.ts").unwrap();
     assert!(broken.lines >= 1);
-    let errors: i64 = store.conn().query_row("SELECT parse_errors FROM files WHERE path = 'src/broken.ts'", [], |r| r.get(0)).unwrap();
+    let errors: i64 = store
+        .conn()
+        .query_row("SELECT parse_errors FROM files WHERE path = 'src/broken.ts'", [], |r| r.get(0))
+        .unwrap();
     assert!(errors > 0);
     assert_eq!(statuses(&store), set(&[st("src/a.ts", "left-pad", "external")]));
 }

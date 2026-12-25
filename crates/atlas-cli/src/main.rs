@@ -14,7 +14,12 @@ use clap::{Args, Parser, Subcommand};
 use serde::Serialize;
 
 #[derive(Parser)]
-#[command(name = "atlas", version, about = "Index a repository and explore its architecture as a map.", propagate_version = true)]
+#[command(
+    name = "atlas",
+    version,
+    about = "Index a repository and explore its architecture as a map.",
+    propagate_version = true
+)]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -250,11 +255,17 @@ fn lang_name(l: &str) -> &str {
 
 fn print_report(r: &IndexReport, o: &query::Overview) -> Result<()> {
     let mut w = std::io::stdout().lock();
-    let name = Path::new(&r.repo).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| r.repo.clone());
+    let name =
+        Path::new(&r.repo).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| r.repo.clone());
     writeln!(w, "Ronin Atlas {} - index of {name}", env!("CARGO_PKG_VERSION"))?;
     writeln!(w)?;
     let row = |w: &mut std::io::StdoutLock<'_>, label: &str, text: String| writeln!(w, "  {label:<10} {text}");
-    let mut files = format!("{} indexed, {} parsed, {} unchanged", n(r.files as u64), n(r.parsed as u64), n((r.unchanged + r.rehashed) as u64));
+    let mut files = format!(
+        "{} indexed, {} parsed, {} unchanged",
+        n(r.files as u64),
+        n(r.parsed as u64),
+        n((r.unchanged + r.rehashed) as u64)
+    );
     if r.removed > 0 {
         files.push_str(&format!(", {} removed", n(r.removed as u64)));
     }
@@ -268,7 +279,11 @@ fn print_report(r: &IndexReport, o: &query::Overview) -> Result<()> {
     if !langs.is_empty() {
         row(&mut w, "", langs.join(", "))?;
     }
-    row(&mut w, "code", format!("{} lines ({} code), {} symbols", n(r.lines), n(o.code_lines as u64), n(r.symbols as u64)))?;
+    row(
+        &mut w,
+        "code",
+        format!("{} lines ({} code), {} symbols", n(r.lines), n(o.code_lines as u64), n(r.symbols as u64)),
+    )?;
     row(
         &mut w,
         "imports",
@@ -305,7 +320,8 @@ fn print_report(r: &IndexReport, o: &query::Overview) -> Result<()> {
     )?;
     match &r.git {
         Some(g) if g.head.is_some() => {
-            let mut h = format!("{} commits ({}; {} read now)", n(g.commits_total as u64), g.mode, n(g.commits_read as u64));
+            let mut h =
+                format!("{} commits ({}; {} read now)", n(g.commits_total as u64), g.mode, n(g.commits_read as u64));
             if g.shallow {
                 h.push_str(", shallow clone");
             }
@@ -356,7 +372,11 @@ fn cmd_serve(a: ServeArgs) -> Result<()> {
         eprintln!("note: this binary has no UI bundled; pass --ui-dir ui/dist or rebuild after `npm run build` in ui/");
     }
     let cfg = atlas_server::ServerConfig { db: db.clone(), host: a.host, port: a.port, ui_dir: a.ui_dir.clone() };
-    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().context("starting the async runtime")?;
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(4)
+        .enable_all()
+        .build()
+        .context("starting the async runtime")?;
     rt.block_on(async move {
         let shutdown = async {
             let _ = tokio::signal::ctrl_c().await;
@@ -402,8 +422,11 @@ fn find_symbol(store: &Store, file: i64, spec: &str) -> Result<i64> {
         Some((c, n)) => (Some(c.trim_end_matches(':')), n),
         None => (None, spec),
     };
-    let hits: Vec<&query::SymbolOut> =
-        detail.symbols.iter().filter(|s| s.name == name && container.is_none_or(|c| s.container.as_deref() == Some(c))).collect();
+    let hits: Vec<&query::SymbolOut> = detail
+        .symbols
+        .iter()
+        .filter(|s| s.name == name && container.is_none_or(|c| s.container.as_deref() == Some(c)))
+        .collect();
     match hits.as_slice() {
         [one] => Ok(one.ord),
         [] => {
@@ -411,7 +434,8 @@ fn find_symbol(store: &Store, file: i64, spec: &str) -> Result<i64> {
             bail!("no symbol {spec} in {}; symbols there: {}", detail.file.path, names.join(", "))
         }
         many => {
-            let names: Vec<String> = many.iter().map(|s| format!("{}.{}", s.container.as_deref().unwrap_or("?"), s.name)).collect();
+            let names: Vec<String> =
+                many.iter().map(|s| format!("{}.{}", s.container.as_deref().unwrap_or("?"), s.name)).collect();
             bail!("{spec} is ambiguous in {}: {}", detail.file.path, names.join(", "))
         }
     }

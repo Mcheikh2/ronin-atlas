@@ -91,7 +91,8 @@ pub fn overview(store: &Store) -> Result<Overview> {
         [],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
     )?;
-    let mut stmt = c.prepare("SELECT lang, COUNT(*), SUM(code_lines) FROM files GROUP BY lang ORDER BY SUM(code_lines) DESC")?;
+    let mut stmt =
+        c.prepare("SELECT lang, COUNT(*), SUM(code_lines) FROM files GROUP BY lang ORDER BY SUM(code_lines) DESC")?;
     let languages = stmt
         .query_map([], |r| Ok(LangCount { lang: r.get(0)?, files: r.get(1)?, code_lines: r.get(2)? }))?
         .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -115,11 +116,10 @@ pub fn overview(store: &Store) -> Result<Overview> {
         .collect::<std::result::Result<Vec<_>, _>>()?;
     let commits = count(store, "SELECT COUNT(*) FROM commits")?;
     let git = if commits > 0 {
-        let (authors, first, last): (i64, Option<i64>, Option<i64>) = c.query_row(
-            "SELECT COUNT(DISTINCT author), MIN(ts), MAX(ts) FROM commits WHERE boundary = 0",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )?;
+        let (authors, first, last): (i64, Option<i64>, Option<i64>) =
+            c.query_row("SELECT COUNT(DISTINCT author), MIN(ts), MAX(ts) FROM commits WHERE boundary = 0", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?;
         Some(GitSummary {
             commits: count(store, "SELECT COUNT(*) FROM commits WHERE boundary = 0")?,
             authors,
@@ -226,7 +226,9 @@ pub fn file_by_path(store: &Store, path: &str) -> Result<Option<FileRef>> {
     let p = path.trim_start_matches("./").replace('\\', "/");
     Ok(store
         .conn()
-        .query_row("SELECT id, path FROM files WHERE path = ?1", [&p], |r| Ok(FileRef { id: r.get(0)?, path: r.get(1)? }))
+        .query_row("SELECT id, path FROM files WHERE path = ?1", [&p], |r| {
+            Ok(FileRef { id: r.get(0)?, path: r.get(1)? })
+        })
         .optional()?)
 }
 
@@ -308,7 +310,14 @@ pub fn cycles(store: &Store, include_type_cycles: bool) -> Result<Vec<CycleOut>>
     };
     let mut stmt = store.conn().prepare(sql)?;
     let rows = stmt.query_map([], |r| {
-        Ok((r.get::<_, i64>(0)?, r.get::<_, bool>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?))
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, bool>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, i64>(3)?,
+            r.get::<_, String>(4)?,
+            r.get::<_, String>(5)?,
+        ))
     })?;
     let mut out = Vec::new();
     for row in rows {
@@ -436,7 +445,13 @@ pub struct FileDetail {
 fn flag_names(flags: i64) -> Vec<&'static str> {
     use crate::model::flags as f;
     let mut v = Vec::new();
-    for (bit, name) in [(f::TEST, "test"), (f::DECORATED, "decorated"), (f::TRAIT_IMPL, "trait_impl"), (f::ENTRY, "entry"), (f::DEFAULT_EXPORT, "default_export")] {
+    for (bit, name) in [
+        (f::TEST, "test"),
+        (f::DECORATED, "decorated"),
+        (f::TRAIT_IMPL, "trait_impl"),
+        (f::ENTRY, "entry"),
+        (f::DEFAULT_EXPORT, "default_export"),
+    ] {
         if flags & bit as i64 != 0 {
             v.push(name);
         }
@@ -511,11 +526,18 @@ pub fn file_detail(store: &Store, id: i64) -> Result<Option<FileDetail>> {
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
 
-    let mut stmt = c.prepare("SELECT src, imports, type_only, calls, deferred FROM file_edges WHERE dst = ?1 ORDER BY src")?;
+    let mut stmt =
+        c.prepare("SELECT src, imports, type_only, calls, deferred FROM file_edges WHERE dst = ?1 ORDER BY src")?;
     let imported_by = stmt
         .query_map([id], |r| {
             let src: i64 = r.get(0)?;
-            Ok(Importer { file: FileRef { id: src, path: paths.get(&src).cloned().unwrap_or_default() }, imports: r.get(1)?, type_only: r.get(2)?, deferred: r.get(4)?, calls: r.get(3)? })
+            Ok(Importer {
+                file: FileRef { id: src, path: paths.get(&src).cloned().unwrap_or_default() },
+                imports: r.get(1)?,
+                type_only: r.get(2)?,
+                deferred: r.get(4)?,
+                calls: r.get(3)?,
+            })
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
 
@@ -537,13 +559,17 @@ fn file_history(store: &Store, path: &str) -> Result<Option<FileHistory>> {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)),
         )
         .optional()?;
-    let Some((commits, added, deleted, authors, first_ts, last_ts, top_author, top_author_share)) = row else { return Ok(None) };
+    let Some((commits, added, deleted, authors, first_ts, last_ts, top_author, top_author_share)) = row else {
+        return Ok(None);
+    };
     let mut stmt = c.prepare(
         "SELECT strftime('%Y-%m', m.ts, 'unixepoch') mo, COUNT(*), SUM(ch.added), SUM(ch.deleted)
          FROM changes ch JOIN commits m ON m.id = ch.commit_id WHERE ch.path = ?1 GROUP BY mo ORDER BY mo",
     )?;
     let months = stmt
-        .query_map([path], |r| Ok(MonthStat { month: r.get(0)?, commits: r.get(1)?, added: r.get(2)?, deleted: r.get(3)? }))?
+        .query_map([path], |r| {
+            Ok(MonthStat { month: r.get(0)?, commits: r.get(1)?, added: r.get(2)?, deleted: r.get(3)? })
+        })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     let mut stmt = c.prepare(
         "SELECT m.author, COUNT(*) n FROM changes ch JOIN commits m ON m.id = ch.commit_id WHERE ch.path = ?1 GROUP BY m.author ORDER BY n DESC, m.author LIMIT 6",
@@ -556,15 +582,37 @@ fn file_history(store: &Store, path: &str) -> Result<Option<FileHistory>> {
          WHERE ch.path = ?1 ORDER BY m.ts DESC LIMIT 8",
     )?;
     let recent = stmt
-        .query_map([path], |r| Ok(CommitOut { hash: r.get(0)?, ts: r.get(1)?, author: r.get(2)?, subject: r.get(3)?, added: r.get(4)?, deleted: r.get(5)? }))?
+        .query_map([path], |r| {
+            Ok(CommitOut {
+                hash: r.get(0)?,
+                ts: r.get(1)?,
+                author: r.get(2)?,
+                subject: r.get(3)?,
+                added: r.get(4)?,
+                deleted: r.get(5)?,
+            })
+        })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    Ok(Some(FileHistory { commits, added, deleted, authors, first_ts, last_ts, top_author, top_author_share, months, top_authors, recent }))
+    Ok(Some(FileHistory {
+        commits,
+        added,
+        deleted,
+        authors,
+        first_ts,
+        last_ts,
+        top_author,
+        top_author_share,
+        months,
+        top_authors,
+        recent,
+    }))
 }
 
 fn cochange_of(store: &Store, id: i64, path: &str, limit: usize) -> Result<Vec<CoChange>> {
     let c = store.conn();
     let mut linked: HashSet<i64> = HashSet::new();
-    let mut stmt = c.prepare("SELECT dst FROM file_edges WHERE src = ?1 UNION SELECT src FROM file_edges WHERE dst = ?1")?;
+    let mut stmt =
+        c.prepare("SELECT dst FROM file_edges WHERE src = ?1 UNION SELECT src FROM file_edges WHERE dst = ?1")?;
     for row in stmt.query_map([id], |r| r.get::<_, i64>(0))? {
         linked.insert(row?);
     }
@@ -577,7 +625,13 @@ fn cochange_of(store: &Store, id: i64, path: &str, limit: usize) -> Result<Vec<C
     let out = stmt
         .query_map(params![path, limit as i64], |r| {
             let fid: Option<i64> = r.get(3)?;
-            Ok(CoChange { path: r.get(0)?, id: fid, shared: r.get(1)?, degree: r.get(2)?, linked: fid.is_some_and(|f| linked.contains(&f)) })
+            Ok(CoChange {
+                path: r.get(0)?,
+                id: fid,
+                shared: r.get(1)?,
+                degree: r.get(2)?,
+                linked: fid.is_some_and(|f| linked.contains(&f)),
+            })
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     Ok(out)
@@ -620,7 +674,8 @@ pub struct SymbolGraph {
 /// The symbols of one file, what they call and what calls them.
 pub fn symbol_graph(store: &Store, id: i64) -> Result<Option<SymbolGraph>> {
     let c = store.conn();
-    let Some(path) = c.query_row("SELECT path FROM files WHERE id = ?1", [id], |r| r.get::<_, String>(0)).optional()? else {
+    let Some(path) = c.query_row("SELECT path FROM files WHERE id = ?1", [id], |r| r.get::<_, String>(0)).optional()?
+    else {
         return Ok(None);
     };
     let mut stmt = c.prepare(
@@ -650,19 +705,55 @@ pub fn symbol_graph(store: &Store, id: i64) -> Result<Option<SymbolGraph>> {
         let p = paths.get(&f).cloned().unwrap_or_default();
         if o < 0 {
             let base = p.rsplit('/').next().unwrap_or(&p).to_string();
-            nodes.push(SymNode { key: format!("{f}:{o}"), file_id: f, path: p, ord: o, name: format!("{base} (module)"), kind: "module".into(), container: None, local: f == id, complexity: 0, dead: false });
+            nodes.push(SymNode {
+                key: format!("{f}:{o}"),
+                file_id: f,
+                path: p,
+                ord: o,
+                name: format!("{base} (module)"),
+                kind: "module".into(),
+                container: None,
+                local: f == id,
+                complexity: 0,
+                dead: false,
+            });
             continue;
         }
         let row = sym_stmt
-            .query_row(params![f, o], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, i64>(3)?, r.get::<_, bool>(4)?)))
+            .query_row(params![f, o], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, i64>(3)?,
+                    r.get::<_, bool>(4)?,
+                ))
+            })
             .optional()?;
         if let Some((name, kind, container, complexity, dead)) = row {
-            nodes.push(SymNode { key: format!("{f}:{o}"), file_id: f, path: p, ord: o, name, kind, container, local: f == id, complexity, dead });
+            nodes.push(SymNode {
+                key: format!("{f}:{o}"),
+                file_id: f,
+                path: p,
+                ord: o,
+                name,
+                kind,
+                container,
+                local: f == id,
+                complexity,
+                dead,
+            });
         }
     }
     let edges = edges_raw
         .into_iter()
-        .map(|(sf, so, df, d_o, kind, confidence, count)| SymEdgeOut { s: format!("{sf}:{so}"), t: format!("{df}:{d_o}"), kind, confidence, count })
+        .map(|(sf, so, df, d_o, kind, confidence, count)| SymEdgeOut {
+            s: format!("{sf}:{so}"),
+            t: format!("{df}:{d_o}"),
+            kind,
+            confidence,
+            count,
+        })
         .collect();
     Ok(Some(SymbolGraph { file: FileRef { id, path }, nodes, edges }))
 }
@@ -704,7 +795,17 @@ pub fn hotspots(store: &Store, limit: usize) -> Result<Hotspots> {
         .map(|f| {
             let c = f.complexity as f64 / max_complexity as f64;
             let score = if has_history { c * f.commits as f64 / max_commits as f64 } else { c };
-            Hotspot { id: f.id, path: f.path, lang: f.lang, code_lines: f.code_lines, complexity: f.complexity, commits: f.commits, churn: f.churn, authors: f.authors, score }
+            Hotspot {
+                id: f.id,
+                path: f.path,
+                lang: f.lang,
+                code_lines: f.code_lines,
+                complexity: f.complexity,
+                commits: f.commits,
+                churn: f.churn,
+                authors: f.authors,
+                score,
+            }
         })
         .collect();
     list.sort_by(|a, b| b.score.total_cmp(&a.score).then(b.complexity.cmp(&a.complexity)).then(a.path.cmp(&b.path)));
@@ -813,7 +914,11 @@ pub fn timeline(store: &Store, bucket: &str) -> Result<Timeline> {
     let bucket = if bucket == "week" { "week" } else { "month" };
     // Weeks are labelled by their Monday, so a week never splits at the turn of a year.
     let label = |col: &str| {
-        if bucket == "week" { format!("date({col}, 'unixepoch', '-6 days', 'weekday 1')") } else { format!("strftime('%Y-%m', {col}, 'unixepoch')") }
+        if bucket == "week" {
+            format!("date({col}, 'unixepoch', '-6 days', 'weekday 1')")
+        } else {
+            format!("strftime('%Y-%m', {col}, 'unixepoch')")
+        }
     };
     let indexed: HashSet<String> = files(store)?.into_iter().map(|f| f.path).collect();
 
@@ -824,7 +929,16 @@ pub fn timeline(store: &Store, bucket: &str) -> Result<Timeline> {
     ))?;
     let mut periods: Vec<Period> = stmt
         .query_map([], |r| {
-            Ok(Period { label: r.get(0)?, start_ts: r.get(1)?, commits: r.get(2)?, authors: r.get(3)?, added: r.get(4)?, deleted: r.get(5)?, files_touched: 0, files_first_seen: 0 })
+            Ok(Period {
+                label: r.get(0)?,
+                start_ts: r.get(1)?,
+                commits: r.get(2)?,
+                authors: r.get(3)?,
+                added: r.get(4)?,
+                deleted: r.get(5)?,
+                files_touched: 0,
+                files_first_seen: 0,
+            })
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     let index_of: HashMap<String, usize> = periods.iter().enumerate().map(|(i, p)| (p.label.clone(), i)).collect();
@@ -882,7 +996,8 @@ pub fn timeline(store: &Store, bucket: &str) -> Result<Timeline> {
         let total = other.iter().sum();
         areas.push(AreaSeries { area: format!("{} other folders", rest.len()), churn: other, total });
     }
-    let boundary_ts = c.query_row("SELECT MAX(ts) FROM commits WHERE boundary = 1", [], |r| r.get::<_, Option<i64>>(0))?;
+    let boundary_ts =
+        c.query_row("SELECT MAX(ts) FROM commits WHERE boundary = 1", [], |r| r.get::<_, Option<i64>>(0))?;
     Ok(Timeline { bucket: bucket.into(), periods, areas, boundary_ts })
 }
 
@@ -982,15 +1097,21 @@ pub fn impact(store: &Store, target: ImpactTarget, include_type_imports: bool) -
         None => bfs(&[file_id], &importers),
         Some(ord) => {
             symbol_name = c
-                .query_row("SELECT name FROM symbols WHERE file_id = ?1 AND ord = ?2", params![file_id, ord], |r| r.get::<_, String>(0))
+                .query_row("SELECT name FROM symbols WHERE file_id = ?1 AND ord = ?2", params![file_id, ord], |r| {
+                    r.get::<_, String>(0)
+                })
                 .optional()?;
             if symbol_name.is_none() {
                 return Ok(None);
             }
             // Reverse call graph over symbols; module-level callers count for their file.
             let mut callers: HashMap<(i64, i64), Vec<(i64, i64)>> = HashMap::new();
-            let mut stmt = c.prepare("SELECT src_file, src_ord, dst_file, dst_ord FROM symbol_edges WHERE confidence != 'inferred'")?;
-            for row in stmt.query_map([], |r| Ok(((r.get::<_, i64>(2)?, r.get::<_, i64>(3)?), (r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))))? {
+            let mut stmt = c.prepare(
+                "SELECT src_file, src_ord, dst_file, dst_ord FROM symbol_edges WHERE confidence != 'inferred'",
+            )?;
+            for row in stmt.query_map([], |r| {
+                Ok(((r.get::<_, i64>(2)?, r.get::<_, i64>(3)?), (r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))
+            })? {
                 let (dst, src) = row?;
                 if dst != src {
                     callers.entry(dst).or_default().push(src);
@@ -998,7 +1119,9 @@ pub fn impact(store: &Store, target: ImpactTarget, include_type_imports: bool) -
             }
             // Breadth first, so the first time a symbol is reached is along a shortest chain; `via`
             // keeps the callee it was reached from.
-            let mut seen: HashMap<(i64, i64), (u32, Option<(i64, i64)>)> = HashMap::from([((file_id, ord), (0, None))]);
+            // (file, symbol ordinal) -> (distance, the symbol it was reached from)
+            type Reached = HashMap<(i64, i64), (u32, Option<(i64, i64)>)>;
+            let mut seen: Reached = HashMap::from([((file_id, ord), (0, None))]);
             let mut order = vec![(file_id, ord)];
             let mut q = VecDeque::from([(file_id, ord)]);
             while let Some(v) = q.pop_front() {
@@ -1015,12 +1138,23 @@ pub fn impact(store: &Store, target: ImpactTarget, include_type_imports: bool) -
             let mut files: HashMap<i64, (u32, Option<i64>)> = HashMap::from([(file_id, (0, None))]);
             for &(f, o) in order.iter().skip(1) {
                 let (d, via) = seen[&(f, o)];
-                let name = if o < 0 { "(module code)".to_string() } else { name_stmt.query_row(params![f, o], |r| r.get(0)).optional()?.unwrap_or_default() };
-                affected_symbols.push(AffectedSymbol { file: FileRef { id: f, path: paths.get(&f).cloned().unwrap_or_default() }, ord: o, name, distance: d });
+                let name = if o < 0 {
+                    "(module code)".to_string()
+                } else {
+                    name_stmt.query_row(params![f, o], |r| r.get(0)).optional()?.unwrap_or_default()
+                };
+                affected_symbols.push(AffectedSymbol {
+                    file: FileRef { id: f, path: paths.get(&f).cloned().unwrap_or_default() },
+                    ord: o,
+                    name,
+                    distance: d,
+                });
                 // Files are visited in distance order, so the first entry for a file is its nearest.
                 files.entry(f).or_insert((d, via.map(|v| v.0).filter(|&vf| vf != f)));
             }
-            affected_symbols.sort_by(|a, b| a.distance.cmp(&b.distance).then(a.file.path.cmp(&b.file.path)).then(a.name.cmp(&b.name)));
+            affected_symbols.sort_by(|a, b| {
+                a.distance.cmp(&b.distance).then(a.file.path.cmp(&b.file.path)).then(a.name.cmp(&b.name))
+            });
             files
         }
     };
@@ -1028,7 +1162,12 @@ pub fn impact(store: &Store, target: ImpactTarget, include_type_imports: bool) -
     let mut affected: Vec<Affected> = reached
         .iter()
         .filter(|(f, _)| **f != file_id)
-        .map(|(&f, &(distance, via))| Affected { file: FileRef { id: f, path: paths.get(&f).cloned().unwrap_or_default() }, distance, via, test: tests.contains(&f) })
+        .map(|(&f, &(distance, via))| Affected {
+            file: FileRef { id: f, path: paths.get(&f).cloned().unwrap_or_default() },
+            distance,
+            via,
+            test: tests.contains(&f),
+        })
         .collect();
     affected.sort_by(|a, b| a.distance.cmp(&b.distance).then(a.file.path.cmp(&b.file.path)));
     let max_d = affected.iter().map(|a| a.distance).max().unwrap_or(0);
@@ -1104,7 +1243,14 @@ pub fn search(store: &Store, q: &str, limit: usize) -> Result<SearchResult> {
     )?;
     let symbols = stmt
         .query_map(params![pat, q, limit as i64], |r| {
-            Ok(SymbolHit { file: FileRef { id: r.get(0)?, path: r.get(1)? }, ord: r.get(2)?, name: r.get(3)?, kind: r.get(4)?, container: r.get(5)?, line: r.get(6)? })
+            Ok(SymbolHit {
+                file: FileRef { id: r.get(0)?, path: r.get(1)? },
+                ord: r.get(2)?,
+                name: r.get(3)?,
+                kind: r.get(4)?,
+                container: r.get(5)?,
+                line: r.get(6)?,
+            })
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     Ok(SearchResult { files, symbols })
@@ -1183,7 +1329,13 @@ pub fn unresolved(store: &Store, limit: usize) -> Result<Vec<UnresolvedImport>> 
     )?;
     Ok(stmt
         .query_map([limit as i64], |r| {
-            Ok(UnresolvedImport { file: FileRef { id: r.get(0)?, path: r.get(1)? }, line: r.get(2)?, spec: r.get(3)?, kind: r.get(4)?, reason: r.get(5)? })
+            Ok(UnresolvedImport {
+                file: FileRef { id: r.get(0)?, path: r.get(1)? },
+                line: r.get(2)?,
+                spec: r.get(3)?,
+                kind: r.get(4)?,
+                reason: r.get(5)?,
+            })
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?)
 }
@@ -1206,13 +1358,19 @@ mod tests {
 
     #[test]
     fn the_dominant_folder_is_split() {
-        let churn: HashMap<&str, i64> = HashMap::from([("packages/core/a.ts", 70), ("packages/ui/b.ts", 20), ("packages/x.ts", 1), ("docs/c.ts", 9)]);
+        let churn: HashMap<&str, i64> = HashMap::from([
+            ("packages/core/a.ts", 70),
+            ("packages/ui/b.ts", 20),
+            ("packages/x.ts", 1),
+            ("docs/c.ts", 9),
+        ]);
         assert_eq!(choose_areas(&churn), vec!["docs", "packages", "packages/core", "packages/ui"]);
         // Nothing dominates: the top folders stay.
         let even: HashMap<&str, i64> = HashMap::from([("a/x/1.ts", 40), ("b/2.ts", 35), ("c/3.ts", 25)]);
         assert_eq!(choose_areas(&even), vec!["a", "b", "c"]);
         // A chain of single folders is followed down.
-        let chain: HashMap<&str, i64> = HashMap::from([("src/lib/core/a.ts", 5), ("src/lib/core/b.ts", 5), ("src/lib/ui/c.ts", 1)]);
+        let chain: HashMap<&str, i64> =
+            HashMap::from([("src/lib/core/a.ts", 5), ("src/lib/core/b.ts", 5), ("src/lib/ui/c.ts", 1)]);
         assert_eq!(choose_areas(&chain), vec!["src/lib/core", "src/lib/ui"]);
     }
 }

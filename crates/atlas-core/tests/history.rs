@@ -20,7 +20,16 @@ fn git(dir: &Path, args: &[&str], ts: i64, who: &str) {
     let email = format!("{}@example.com", who.to_lowercase());
     let out = Command::new("git")
         .current_dir(dir)
-        .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", "-c", "core.hooksPath=.no-hooks", "-c", "init.defaultBranch=main"])
+        .args([
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.autocrlf=false",
+            "-c",
+            "core.hooksPath=.no-hooks",
+            "-c",
+            "init.defaultBranch=main",
+        ])
         .args(args)
         .env("GIT_AUTHOR_DATE", &date)
         .env("GIT_COMMITTER_DATE", &date)
@@ -45,7 +54,9 @@ fn commit(dir: &Path, ts: i64, who: &str, msg: &str) {
 }
 
 fn b_body(extra: &str) -> String {
-    format!("export function b(): number {{\n  const values = [1, 2, 3, 4, 5, 6, 7, 8];\n  let total = 0;\n  for (const v of values) {{\n    total += v;\n  }}\n  return total{extra};\n}}\n")
+    format!(
+        "export function b(): number {{\n  const values = [1, 2, 3, 4, 5, 6, 7, 8];\n  let total = 0;\n  for (const v of values) {{\n    total += v;\n  }}\n  return total{extra};\n}}\n"
+    )
 }
 
 fn opts() -> IndexOptions {
@@ -92,7 +103,10 @@ fn history_follows_renames_and_updates_incrementally() {
     let c = query::file_detail(&store, id_of(&store, "src/c.ts")).unwrap().unwrap();
     let h = c.history.unwrap();
     assert_eq!((h.commits, h.authors, h.first_ts, h.last_ts), (4, 2, C1, C1 + 91 * DAY));
-    assert_eq!(h.months.iter().map(|m| m.month.as_str()).collect::<Vec<_>>(), vec!["2024-01", "2024-02", "2024-03", "2024-04"]);
+    assert_eq!(
+        h.months.iter().map(|m| m.month.as_str()).collect::<Vec<_>>(),
+        vec!["2024-01", "2024-02", "2024-03", "2024-04"]
+    );
     assert_eq!(h.recent[0].author, "Bob");
     assert_eq!(c.file.commits, 4);
 
@@ -149,7 +163,12 @@ fn folder_without_git_has_no_history() {
     let tmp = tempfile::tempdir().unwrap();
     let repo = tmp.path().join("plain");
     write(&repo, "main.py", "print('hi')\n");
-    let inside_repo = Command::new("git").current_dir(&repo).args(["rev-parse", "--git-dir"]).output().map(|o| o.status.success()).unwrap_or(false);
+    let inside_repo = Command::new("git")
+        .current_dir(&repo)
+        .args(["rev-parse", "--git-dir"])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
     if inside_repo {
         eprintln!("temporary folder is inside a git repository; skipping");
         return;

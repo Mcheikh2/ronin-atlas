@@ -131,6 +131,14 @@ try {
   check("Enter opens the file survey", fileTitle.includes("src/ui/button.tsx"), fileTitle.split("\n")[0]);
   check("file survey shows its metrics", (await page.locator(".strip").innerText()).includes("complexity"));
 
+  // An import() inside a function runs when the function is called: the survey tags it as deferred.
+  const found = await (await fetch(`${BASE}/api/search?q=app.tsx`)).json();
+  const appFile = found.files.find((f) => f.path === "src/app.tsx");
+  await page.goto(`${BASE}/#/file/${appFile?.id}`);
+  await page.waitForFunction(() => document.querySelector(".path-title")?.textContent?.includes("src/app.tsx"), null, { timeout: 10000 });
+  const lazyRow = await page.locator("ul.list li", { hasText: "lazy.ts" }).first().innerText();
+  check("import() inside a function is tagged deferred", lazyRow.includes("deferred"), lazyRow.replace(/\s+/g, " "));
+
   // II. Network (WebGL through sigma.js)
   await plate("#/network", "Import network");
   await page.waitForFunction(() => document.querySelector(".map-note")?.textContent?.includes("ForceAtlas2"), null, { timeout: 15000 });

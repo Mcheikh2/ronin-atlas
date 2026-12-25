@@ -66,10 +66,18 @@ pub fn is_test_path(path: &str, lang: Lang) -> bool {
     let in_dir = |d: &str| lower.starts_with(&format!("{d}/")) || lower.contains(&format!("/{d}/"));
     match lang {
         Lang::TypeScript | Lang::Tsx | Lang::JavaScript => {
-            file.contains(".test.") || file.contains(".spec.") || in_dir("__tests__") || in_dir("test") || in_dir("tests")
+            file.contains(".test.")
+                || file.contains(".spec.")
+                || in_dir("__tests__")
+                || in_dir("test")
+                || in_dir("tests")
         }
         Lang::Python => {
-            file.starts_with("test_") || file.ends_with("_test.py") || file == "conftest.py" || in_dir("tests") || in_dir("test")
+            file.starts_with("test_")
+                || file.ends_with("_test.py")
+                || file == "conftest.py"
+                || in_dir("tests")
+                || in_dir("test")
         }
         Lang::Rust => in_dir("tests") || in_dir("benches"),
         Lang::Go => file.ends_with("_test.go"),
@@ -101,7 +109,10 @@ enum FrameKind {
     /// Rust inline module (`mod a { ... }`).
     Scope(String),
     /// Rust `impl` block: the type and whether it implements a trait.
-    Impl { ty: String, trait_impl: bool },
+    Impl {
+        ty: String,
+        trait_impl: bool,
+    },
 }
 
 struct Frame {
@@ -202,7 +213,10 @@ impl<'s> Walker<'s> {
                         let name = self.text(node).to_string();
                         self.add_ref(name);
                     }
-                    if node.is_named() && rules.is_value_leaf(self, node.kind()) && !self.type_leaves.contains(&node.id()) {
+                    if node.is_named()
+                        && rules.is_value_leaf(self, node.kind())
+                        && !self.type_leaves.contains(&node.id())
+                    {
                         let name = self.text(node);
                         if !self.value_names.contains(name) {
                             self.value_names.insert(name.to_string());

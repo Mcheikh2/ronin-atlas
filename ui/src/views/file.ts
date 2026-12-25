@@ -2,7 +2,7 @@
 // importers, and what git remembers about it.
 
 import { api, type FileDetail, type Overview, type SymbolGraph } from "../api";
-import { date, dirname, fileLink, fmt, h, kids, LANG_NAMES, monthLabel, pct, plural, s, shortName, type View } from "../dom";
+import { date, dirname, fileLink, fmt, h, kids, LANG_NAMES, monthLabel, pct, plural, s, shortName, SOFT_CYCLE, type View } from "../dom";
 
 const HOT = 15; // cyclomatic complexity from which a function is drawn as a hotspot
 
@@ -16,7 +16,7 @@ export async function fileView(_ov: Overview, id: number): Promise<View> {
     { style: "display:inline-flex;gap:6px;margin-left:10px;vertical-align:4px" },
     h("span", { class: "tag" }, LANG_NAMES[f.lang] ?? f.lang),
     f.test ? h("span", { class: "tag" }, "test") : null,
-    f.cycle != null ? h("span", { class: "tag red" }, "runtime cycle") : f.cycle_all != null ? h("span", { class: "tag", title: "The loop closes only through type imports or imports inside functions, which do not run when the file loads." }, "type/deferred cycle") : null,
+    f.cycle != null ? h("span", { class: "tag red" }, "runtime cycle") : f.cycle_all != null ? h("span", { class: "tag", title: "The loop closes only through imports that do not run when the file loads." }, SOFT_CYCLE) : null,
     f.orphan ? h("span", { class: "tag" }, "orphan") : null,
   );
   plate.append(
@@ -66,7 +66,7 @@ export async function fileView(_ov: Overview, id: number): Promise<View> {
       h(
         "div",
         {},
-        h("h2", {}, d.cycle.runtime ? "In a runtime cycle" : "In a cycle of type or deferred imports"),
+        h("h2", {}, d.cycle.runtime ? "In a runtime cycle" : `In a ${SOFT_CYCLE}`),
         h("p", { style: "margin:0" }, `With ${plural(d.cycle.size - 1, "other file")}. Shortest loop: `, h("span", { class: "mono" }, [...d.cycle.sample, d.cycle.sample[0]].filter(Boolean).map((x) => shortName(x.path)).join(" \u2192 ")), ". ", h("a", { href: `#/cycles/${d.cycle.id}` }, "See the cycle")),
       ),
     );

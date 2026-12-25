@@ -1,0 +1,194 @@
+# Decisions
+
+Each entry says what was chosen, what else was considered, and why. Numbers come from runs on this
+machine (see [BENCHMARKS.md](BENCHMARKS.md)); anything not measured says so.
+
+## 1. A Rust workspace of three crates
+
+`atlas-core` (discovery, extraction, resolution, analysis, git, the SQLite store and every query),
+`atlas-server` (axum, the JSON API and the embedded UI) and `atlas-cli` (the `atlas` binary). The
+server and the CLI hold no analysis logic: both call `atlas_core::query`, so `atlas query cycles` and
+`GET /api/cycles` cannot disagree. Tests that need an index build one from fixtures through the same
+`index()` call the CLI uses.
+
+## 2. tree-sitter for parsing, and what that means for accuracy
+
+tree-sitter 0.27.3 with the TypeScript/TSX 0.23.2, JavaScript 0.25.0, Python 0.25.0, Rust 0.24.2 and
+Go 0.25.0 grammars. All five compiled with MSVC on the first try. tree-sitter gives exact syntax:
+definitions, imports, call sites, nesting and decision points. It gives no types, so:
+
+- **Call edges are resolved by scope and import bindings**, and every edge carries a confidence:
+  `local` (same file), `import` (through an import binding or a module namespace), `package`
+  (another file of the same Go package or Rust module tree), `inferred` (a unique name anywhere,
+  shown but never used for dead code or file-level call counts).
+- **Dead code is offered as candidates**, never as facts (section 9).
+- **Complexity** is McCabe's cyclomatic number counted from syntax (`if`, loops, `case`, `catch`,
+  `&&`/`||`, conditional expressions, comprehension clauses), per function; a file's complexity is
+  the sum over its functions.
+
+Considered: language servers (exact, but one heavyweight process per language and slow cold starts)
+and SCIP/LSIF indexers (exact, but one build per language and toolchain). Rejected for a tool that
+should index any checkout in seconds without building it.
+
+## 3. One SQLite file per index
+
+rusqlite 0.44 with the bundled SQLite: no system library, one file (`<repo>/.atlas/atlas.db` by
+default) that a user can delete, copy or inspect with any SQLite client. Per-file facts are stored
+as JSON next to the file's size, mtime and xxh3 content hash; derived tables (file edges, symbol
+edges, metrics, cycles, dead symbols, history, co-change) are rewritten by each run inside one
+transaction. The server opens the file read-only.
+
+**Schema version policy.** `store::SCHEMA_VERSION` is bumped whenever a table, the meaning of a
+column, *or what extraction records* changes, because the facts of unchanged files are reused across
+runs. An index with another version is rebuilt from scratch (the server refuses it with a message
+saying to run `atlas index`). The version went from 3 to 4 when Python deferred imports were added,
+and from 4 to 5 when `require()` and `import()` inside JavaScript and TypeScript functions were.
+
+## 4. Incremental indexing: re-parse changed files, recompute the graph
+
+A run stats every file; a file whose size and mtime match is not read; a file whose stat changed is
+hashed and parsed only if its content hash changed. Linking, analysis and the derived tables are then
+recomputed for the whole repository from the stored facts. Incremental graph maintenance (updating
+edges and SCCs in place) was considered and rejected: the full recomputation costs about 90 ms on
+excalidraw and 290 ms on Django (load facts + resolve and link + analyse + write graph, medians of
+the unchanged runs in BENCHMARKS.md), and it can never drift from a cold run. A one-file edit re-indexes in 233 ms
+(excalidraw) and 521 ms (Django) wall time.
+
+## 5. Discovery on several threads
+
+The `ignore` crate (the walker of ripgrep) respects `.gitignore`, skips hidden folders and a fixed
+list of dependency and build folders, and does not read ignore files above the repository root
+(`parents(false)`), so a checkout inside another repository is indexed the same way. The walk runs on
+up to 8 threads: on Windows most of its time is spent opening each folder and probing it for ignore
+files, and Django has 3,277 folders. Single-threaded, discovery took 0.8 to 1.5 s on Django; parallel,
+about 90 ms.
+
+## 6. Git history from `git log`, not a git library
+
+One `git rev-parse --is-inside-work-tree --is-shallow-repository --git-path shallow HEAD` probe per run
+(starting git costs 100 to 250 ms on some Windows machines, and we measured spikes of 1 to 3 s on this
+one), then `git log --numstat --no-merges -M` (renames followed back in time). When the stored head is
+an ancestor of the new one and no rename appears, only the new commits are read. Shallow clones are
+detected: their boundary commits (whose diff is the whole tree) are stored as markers but count for
+nothing, and the UI draws a dashed "history not read before this line". Co-change coupling ignores
+commits touching more than 30 files, as Code Maat does by default, so bulk formatting does not couple
+everything to everything.
+
+Considered: `gix` or `git2` in-process. Rejected for now: `git log --numstat -M` already gives renames
+and line counts in one stream, and a git library is a large dependency. On excalidraw (1,500 commits)
+the history phase is the slowest part of a cold run (median 3.2 s); reading it in-process might be
+faster, but that was not measured.
+
+## 7. Imports that do not run when a file loads
+
+A cycle that only exists through imports that never execute is a different problem from one that
+does: it cannot fail at load time. Atlas separates them.
+
+- **TypeScript.** `import type` / `export type` are type-only. A plain `import` whose bindings are all
+  used only in type positions is marked *elided*, because the compiler drops it from the output,
+  unless `verbatimModuleSyntax` (or the older `preserveValueImports` / `importsNotUsedAsValues`) in the
+  nearest `tsconfig.json` keeps it.
+- **Python.** Imports under `if TYPE_CHECKING:` (or `typing.TYPE_CHECKING`) are type-only. Imports
+  inside a function body are *deferred*: they run when the function is first called, which is the
+  usual way to break an import cycle. A deferred import still counts for change impact (the code
+  does depend on the module) but cannot close a runtime cycle. On Django this took the runtime cycles
+  from 17 through 250 files to 8 through 65 files; the other loops are listed separately.
+- **JavaScript and TypeScript.** A `require("x")` or `import("x")` inside a function, arrow function,
+  method or generator is deferred by the same rule, which covers lazy routes such as
+  `lazy(() => import("./Settings"))`. A top-level `import()` still counts as a load-time import: it
+  starts loading while the file runs, and a top-level `await import()` inside a loop can deadlock.
+  On excalidraw 37 such imports became deferred (16 file edges); none of them was inside the runtime
+  cycle, so its 15 files did not change.
+
+Cycles are the strongly connected components (Tarjan) of the file graph, computed twice: once on the
+edges that run at load time ("runtime cycles") and once on every import. A component of the second
+graph that has the same files as a runtime cycle is not listed twice. Each cycle carries its shortest
+loop (BFS from up to 64 members), so a 245-file tangle still has a two-step loop to read. This answers
+the "839 circular dependencies" problem from the research: Atlas counts tangles, not paths.
+
+## 8. Import resolution says what it could not resolve
+
+Every import is stored with a status (`file`, `external`, `asset`, `unresolved`) and, when unresolved,
+the reason. Resolvers: relative paths with extension and index-file probing, `tsconfig.json` /
+`jsconfig.json` `paths` and `baseUrl` (with relative `extends`), and packages of the repository found
+by the `name` in their package.json (entries from `source`, `types`, `module`, `main` and the `"."`
+entry of `exports`); Python packages, relative levels and `src/` layouts; the Rust module tree walked
+from each crate root through `mod` declarations, and other crates of the workspace; Go module paths
+from `go.mod` with package directories. The overview shows the unresolved count, and the dead-code plate lists them, so a missing
+alias shows up as "3 unresolved" instead of a silently missing edge.
+
+## 9. Dead-code candidates, with their reasons
+
+A symbol is a candidate when no resolved call, no import and no use of its name anywhere outside its
+own body refers to it. Never listed: tests, entry files (`index.*`, `main.*`, `lib.rs`,
+`__init__.py`, ...), decorated functions, trait implementations, default exports, methods of object
+literals (often called by frameworks through the object), declarations inside `declare global` /
+`declare module`, and everything in `.d.ts` files. **High** confidence: not exported and never
+referenced. **Medium**: exported but unused in this repository, or a method that dynamic dispatch
+could still reach. On excalidraw the exemptions for ambient declarations, object-literal methods and
+`.d.ts` files took the list from 102 candidates (4 high) to 80 (0 high); the 4 were interfaces in
+`global.d.ts` and `css.d.ts`, all false positives.
+
+## 10. Graph rendering: sigma.js 3 with graphology, not cytoscape.js
+
+| | sigma.js 3.0.3 + graphology 0.26 | cytoscape.js |
+|---|---|---|
+| Renderer | WebGL (nodes, edges); labels on a 2D canvas with a collision grid | Canvas 2D by default; a WebGL renderer exists but is marked experimental |
+| Scale | Public 2026 benchmarks in three unrelated projects (DevGraph PR #58, Axignal PR #3, IQVO PR #19, see the research notes) report sigma interactive at thousands to tens of thousands of nodes, and cytoscape's default renderer repainting in seconds past about 10k nodes | Same sources; none measured cytoscape's WebGL renderer |
+| Layout | graphology-layout-forceatlas2 (Barnes-Hut above 400 nodes) | Many built-in layouts, which is cytoscape's real strength |
+| Styling | Node and edge reducers: per-frame colour and size, which is how hover, focus and cycle highlighting are done | CSS-like stylesheets, richer but heavier |
+| Bundle | The whole UI is 257 KB of JavaScript (71 KB gzip), sigma and graphology included | not measured |
+
+Chosen: sigma 3 + graphology, because the graphs Atlas draws (a whole repository's file graph: 856
+files and 4,399 links on excalidraw, 2,986 and 9,129 on Django) are the size where WebGL matters, and
+the styling Atlas needs is simple. **Not measured here:** a side-by-side cytoscape benchmark; the scale
+argument rests on the published comparisons. **Why 3.0.3 and not sigma 4.1.4:** sigma 4 replaced the
+settings and reducer API with styles and primitives; the reducers documented for v3 do exactly what
+the plates need, and v3 is still maintained. Revisit when v4's documentation settles.
+
+The architecture map, hotspots, evolution and impact plates are not node-link graphs, so they are
+drawn without a graph library: the map is a canvas of `d3-hierarchy` circle packing (folders as
+territories sized by code lines, files as settlements, imports between territories as bundled
+routes); the charts are plain SVG. No chart library: each chart is about 200 lines and needs exact
+control of the survey look.
+
+## 11. Opaque colours in WebGL
+
+Translucent dark colours in sigma's WebGL layer were drawn lighter than the paper behind the canvas
+(the canvas is not premultiplied against the page), so faint edges disappeared or turned into a grey
+haze. Faint ink and faint oxide are therefore opaque mixes of ink and paper: `#c9c3b6`, `#dcd5c7` and
+`#d0a08f`.
+
+## 12. Evolution strata by meaningful folders, weeks by their Monday
+
+Grouping churn by top-level folder put 93% of excalidraw under `packages`. Areas are now chosen by
+splitting any folder that holds more than half of the churn into its subfolders, repeatedly (a
+folder's own files keep its name), and folding beyond eight areas into "N other folders". Weekly
+buckets are labelled by the date of their Monday (`date(ts, 'unixepoch', '-6 days', 'weekday 1')`):
+SQLite's `%W` week numbers split the week that spans a new year into two.
+
+## 13. The server is a local, read-only viewer
+
+axum on 127.0.0.1:47120 by default. It answers only GET and HEAD, refuses any `Host` header that is not
+the address it serves (DNS rebinding), sends no CORS headers, sets a strict Content-Security-Policy,
+`nosniff`, `no-referrer` and `X-Frame-Options: DENY`, opens the database read-only and serves files
+only from the UI bundle. The UI is embedded in the binary with rust-embed, so `atlas` is one file;
+`--ui-dir` serves a folder instead (used while developing the UI). Details in SECURITY.md.
+
+## 14. A UI without a framework
+
+TypeScript with a small `h()` element helper, hash routes (`#/map`, `#/file/535`, `#/impact/535`,
+...) and one module per plate. Seven plates do not need a component framework, and every plate is a
+pure function of API data, which keeps the bundle at 257 KB with sigma included. Type checking runs on
+every build (`tsc --noEmit && vite build`).
+
+## 15. Scratch files stay inside the project
+
+The benchmark and the browser test write their temporary indexes under `target/tmp/` (ignored by git)
+instead of the system temp folder. The Rust tests use `tempfile`'s system temp folder, because some of
+them need a folder that is *not* inside a git repository.
+
+## 16. Plain paths on Windows
+
+`canonicalize` returns `\\?\C:\...` on Windows. The repository root is stored and shown in the plain
+`C:\...` form, which people read and other tools accept; UNC shares keep their prefix.

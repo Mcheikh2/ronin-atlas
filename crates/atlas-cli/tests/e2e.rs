@@ -120,7 +120,10 @@ fn serve_and_query_the_api() {
     assert!(!h.head.contains("access-control-allow-origin"));
 
     let o = get("/api/overview").json();
-    assert_eq!((o["files"].as_i64(), o["runtime_cycles"].as_i64(), o["repo_name"].as_str()), (Some(13), Some(1), Some("ts-app")));
+    assert_eq!(
+        (o["files"].as_i64(), o["runtime_cycles"].as_i64(), o["repo_name"].as_str()),
+        (Some(13), Some(1), Some("ts-app"))
+    );
 
     let g = get("/api/files").json();
     assert_eq!(g["nodes"].as_array().unwrap().len(), 13);
@@ -132,10 +135,17 @@ fn serve_and_query_the_api() {
     assert_eq!(cycles.as_array().unwrap().len(), 2);
     assert_eq!(get("/api/cycles?types=0").json().as_array().unwrap().len(), 1);
 
-    let c_id = g["nodes"].as_array().unwrap().iter().find(|n| n["path"] == "src/cycle/c.ts").unwrap()["id"].as_i64().unwrap();
+    let c_id =
+        g["nodes"].as_array().unwrap().iter().find(|n| n["path"] == "src/cycle/c.ts").unwrap()["id"].as_i64().unwrap();
     let detail = get(&format!("/api/file/{c_id}")).json();
     assert_eq!(detail["file"]["path"], "src/cycle/c.ts");
-    assert!(detail["symbols"].as_array().unwrap().iter().any(|s| s["name"] == "deadHelper" && s["dead"]["confidence"] == "high"));
+    assert!(
+        detail["symbols"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["name"] == "deadHelper" && s["dead"]["confidence"] == "high")
+    );
     let sym = get(&format!("/api/file/{c_id}/symbols")).json();
     assert!(sym["edges"].as_array().unwrap().len() >= 2);
 
@@ -202,7 +212,14 @@ fn cli_refusals_and_exit_codes() {
     let db = tmp.path().join("go.db");
     assert!(atlas().arg("index").arg(&repo).arg("--db").arg(&db).arg("--no-git").output().unwrap().status.success());
     let _hold = TcpListener::bind(("127.0.0.1", TAKEN_PORT)).unwrap();
-    let out = atlas().arg("serve").arg(&repo).arg("--db").arg(&db).args(["--port", &TAKEN_PORT.to_string()]).output().unwrap();
+    let out = atlas()
+        .arg("serve")
+        .arg(&repo)
+        .arg("--db")
+        .arg(&db)
+        .args(["--port", &TAKEN_PORT.to_string()])
+        .output()
+        .unwrap();
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("port is taken"), "{}", String::from_utf8_lossy(&out.stderr));
 
@@ -217,10 +234,15 @@ fn cli_refusals_and_exit_codes() {
     assert_eq!(out.status.code(), Some(3));
 
     // Symbol lookup errors name the alternatives.
-    let out = atlas().args(["query", "impact", "src/cycle/c.ts", "--symbol", "nope", "--db"]).arg(&ts_db).output().unwrap();
+    let out =
+        atlas().args(["query", "impact", "src/cycle/c.ts", "--symbol", "nope", "--db"]).arg(&ts_db).output().unwrap();
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("deadHelper"));
-    let out = atlas().args(["query", "impact", "src/types/format.ts", "--symbol", "formatUser", "--compact", "--db"]).arg(&ts_db).output().unwrap();
+    let out = atlas()
+        .args(["query", "impact", "src/types/format.ts", "--symbol", "formatUser", "--compact", "--db"])
+        .arg(&ts_db)
+        .output()
+        .unwrap();
     assert!(out.status.success());
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["symbols"][0]["name"], "describe");

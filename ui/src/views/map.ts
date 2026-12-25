@@ -3,7 +3,7 @@
 
 import { hierarchy, pack, type HierarchyCircularNode } from "d3-hierarchy";
 import { api, type FileEdge, type FileNode, type Overview } from "../api";
-import { date, factsTable, fmt, fontsReady, h, kids, LANG_NAMES, plural, s, type View, wrapPath } from "../dom";
+import { date, factsTable, fmt, fontsReady, h, kids, LANG_NAMES, plural, s, SOFT_CYCLE, type View, wrapPath } from "../dom";
 import { fitCanvas, PanZoom } from "../panzoom";
 
 interface TNode {
@@ -467,7 +467,7 @@ export async function mapView(ov: Overview, params: URLSearchParams): Promise<Vi
           ["Complexity (sum)", f.complexity],
           ["Imports / imported by", `${f.fan_out} / ${f.fan_in}`],
           ["Commits", f.commits],
-          ["Cycle", f.cycle != null ? h("span", { class: "oxide" }, "runtime cycle") : f.cycle_all != null ? "through type or deferred imports only" : "none"],
+          ["Cycle", f.cycle != null ? h("span", { class: "oxide" }, "runtime cycle") : f.cycle_all != null ? SOFT_CYCLE : "none"],
         ]),
         h(
           "p",
@@ -570,7 +570,7 @@ export async function mapView(ov: Overview, params: URLSearchParams): Promise<Vi
         ["Dead-code candidates", ov.dead_candidates],
         ...(ov.git
           ? ([
-              ["Commits read", `${fmt(ov.git.commits)}${ov.git.shallow ? " (shallow)" : ""}`],
+              ["Commits", `${fmt(ov.git.commits)}${ov.git.shallow ? " (shallow)" : ""}`],
               ["History", `${date(ov.git.first_ts)} \u2013 ${date(ov.git.last_ts)}`],
             ] as [string, string][])
           : []),

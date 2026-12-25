@@ -32,11 +32,14 @@ pub(super) struct TsConfigs {
     by_dir: HashMap<String, TsConfig>,
 }
 
+/// `paths` patterns with their targets, and the folder they are relative to.
+type PathMap = (Vec<(String, Vec<String>)>, String);
+
 #[derive(Default)]
 struct Effective {
     keeps_imports: Option<bool>,
     base_url: Option<String>,
-    paths: Option<(Vec<(String, Vec<String>)>, String)>,
+    paths: Option<PathMap>,
 }
 
 fn load_effective(rel: &str, read: &dyn Fn(&str) -> Option<String>, depth: u32) -> Effective {
@@ -74,7 +77,7 @@ fn load_effective(rel: &str, read: &dyn Fn(&str) -> Option<String>, depth: u32) 
         opts["importsNotUsedAsValues"].as_str().map(|v| v != "remove"),
     ];
     if keeps.iter().any(|k| k.is_some()) {
-        eff.keeps_imports = Some(keeps.iter().any(|k| *k == Some(true)));
+        eff.keeps_imports = Some(keeps.contains(&Some(true)));
     }
     if let Some(b) = opts["baseUrl"].as_str() {
         eff.base_url = join(dir, b);
@@ -104,7 +107,10 @@ impl TsConfigs {
             let (paths, paths_dir) = eff.paths.unwrap_or_default();
             let paths_base = eff.base_url.clone().unwrap_or(paths_dir);
             let keeps_imports = eff.keeps_imports.unwrap_or(false);
-            by_dir.insert(dirname(rel).to_string(), TsConfig { keeps_imports, base_url: eff.base_url, paths, paths_base });
+            by_dir.insert(
+                dirname(rel).to_string(),
+                TsConfig { keeps_imports, base_url: eff.base_url, paths, paths_base },
+            );
         }
         TsConfigs { by_dir }
     }
@@ -179,7 +185,9 @@ fn find_module(layout: &Layout, base: &str) -> Option<u32> {
             return Some(id);
         }
     }
-    for (js, ts) in [(".js", [".ts", ".tsx"]), (".jsx", [".tsx", ".tsx"]), (".mjs", [".mts", ".mts"]), (".cjs", [".cts", ".cts"])] {
+    for (js, ts) in
+        [(".js", [".ts", ".tsx"]), (".jsx", [".tsx", ".tsx"]), (".mjs", [".mts", ".mts"]), (".cjs", [".cts", ".cts"])]
+    {
         if let Some(stem) = base.strip_suffix(js) {
             for t in ts {
                 if let Some(&id) = layout.by_path.get(&format!("{stem}{t}")) {
@@ -211,7 +219,11 @@ fn find_entry(layout: &Layout, dir: &str, entry: &str) -> Option<u32> {
     let rel = entry.trim_start_matches("./");
     for out_dir in ["dist/", "lib/", "build/", "esm/", "cjs/", "es/", "out/"] {
         if let Some(rest) = rel.strip_prefix(out_dir) {
-            let rest = rest.trim_end_matches(".d.ts").trim_end_matches(".js").trim_end_matches(".mjs").trim_end_matches(".cjs");
+            let rest = rest
+                .trim_end_matches(".d.ts")
+                .trim_end_matches(".js")
+                .trim_end_matches(".mjs")
+                .trim_end_matches(".cjs");
             if let Some(src) = join(dir, &format!("src/{rest}")) {
                 if let Some(id) = find_module(layout, &src) {
                     return Some(id);
