@@ -352,6 +352,24 @@ fn overview_hotspots_search() {
     assert!(query::search(&store, "   ", 10).unwrap().symbols.is_empty());
 }
 
+#[test]
+fn search_text_with_a_nul_matches_nothing() {
+    let ix = index_fixture("ts-app");
+    let store = ix.store();
+    // SQLite's LIKE stops at a NUL, so "\0" searched as "%" (every file and symbol) and "cycle\0zz"
+    // as "cycle". No path or name contains a NUL.
+    for q in ["\0", " \0 ", "cycle\0zz"] {
+        let s = query::search(&store, q, 50).unwrap();
+        assert!(
+            s.files.is_empty() && s.symbols.is_empty(),
+            "{q:?} matched {} files, {} symbols",
+            s.files.len(),
+            s.symbols.len()
+        );
+    }
+    assert_eq!(query::search(&store, "cycle", 50).unwrap().files.len(), 3, "a plain search still works");
+}
+
 /// Declaration files, `declare global` blocks and methods of object literals are reached by the
 /// compiler or by whoever receives the object: none of them is a dead-code candidate.
 #[test]

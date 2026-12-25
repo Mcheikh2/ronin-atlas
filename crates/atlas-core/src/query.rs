@@ -1225,7 +1225,9 @@ fn like_pattern(q: &str) -> String {
 
 pub fn search(store: &Store, q: &str, limit: usize) -> Result<SearchResult> {
     let q = q.trim();
-    if q.is_empty() {
+    // No path or name contains a NUL, and SQLite's LIKE stops reading its pattern at one: `%\0%`
+    // would act as `%` and match everything (`/api/search?q=%00`).
+    if q.is_empty() || q.contains('\0') {
         return Ok(SearchResult { files: Vec::new(), symbols: Vec::new() });
     }
     let pat = like_pattern(q);
