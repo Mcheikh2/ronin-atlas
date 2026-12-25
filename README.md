@@ -166,7 +166,7 @@ Everything is a command-line option; there is no configuration file and no envir
 | Option | Default | Meaning |
 |---|---|---|
 | `--db <FILE>` | `<repo>/.atlas/atlas.db` | the index to serve |
-| `--host <ADDR>` | 127.0.0.1 | address to listen on. Anything but loopback exposes your code's structure to the network |
+| `--host <ADDR>` | 127.0.0.1 | address to listen on. Anything but loopback exposes your code's structure to the network. Requests are answered at any IP address and at `localhost`; other host names get 403 (DNS rebinding) |
 | `--port <N>` | 47120 | port |
 | `--ui-dir <DIR>` | the UI in the binary | serve the UI from a folder instead (for UI work) |
 | `--index` | off | index incrementally before serving |
@@ -208,12 +208,13 @@ What Atlas reported on those clones (excalidraw c2afe49b, Django bb4be85f): exca
 cycle through 15 files and 7 more through type or deferred imports, 80 dead-code candidates (none of
 high confidence), 28 orphan files and 3 unresolved imports; Django has 8 runtime cycles through 65
 files and 15 more, 184 candidates (1 of high confidence), 196 orphan files and 3 unresolved imports.
-These are the tool's output, not verified findings.
+These are the tool's output, not verified findings. An independent re-run on the same machine (3 runs,
+2026-12-25) came out at or below every figure in the table; see [VERIFICATION.md](VERIFICATION.md).
 
 ## Tests
 
 ```sh
-cargo test --workspace     # 54 tests: unit, fixture repositories with exact answers, git history,
+cargo test --workspace     # 57 tests: unit, fixture repositories with exact answers, git history,
                            # incremental indexing, CLI and HTTP end to end
 cd ui && npm run e2e       # 33 checks in headless Chrome: every plate, keyboard search, error
                            # recovery, labelled controls, focus outline, colour contrast
@@ -239,7 +240,9 @@ Accessibility checks, and what was not checked, are in [docs/ACCESSIBILITY.md](d
   Babel) are not read. Python resolves packages from the repository root, the folders of
   `pyproject.toml`, `setup.py` or `setup.cfg` and their `src/`, and the folders above top-level
   packages. Whatever does not resolve is listed as unresolved, with the reason.
-- **Dynamic imports.** `import()` and `require()` inside a function are deferred; a top-level
+- **Dynamic imports.** `import()` and `require()` inside a function are deferred, and that includes a
+  `require()` inside an immediately invoked function or a UMD wrapper, so a file wrapped that way has
+  only deferred imports and its cycles are listed apart from runtime cycles; a top-level
   `import()` counts as a load-time import; `importlib.import_module("...")`, `__import__` and computed
   specifiers are not followed.
 - **History** comes from `git log --no-merges -M`, so merge commits are not counted. A shallow clone

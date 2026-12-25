@@ -5,7 +5,30 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Nothing yet.
+Fixes from the independent review of 2026-12-25 (see VERIFICATION.md).
+
+### Fixed
+
+- `atlas index --db <file>` no longer drops the tables of an SQLite database that another program
+  wrote. Before, a mistyped `--db` pointing at, say, an app's `app.db` lost that app's `files` and
+  `meta` tables while the command exited 0. The index now carries an `application_id`, and a
+  database that is neither empty nor an Atlas index is refused and left untouched. Indexes written by
+  0.1.0 are recognised and keep working.
+- A source file that cannot be read (locked by another program, no permission) is reported as a
+  failure and keeps its previous facts. Before, it was indexed as an empty file and, because its size
+  and time were recorded, stayed empty in later runs until it changed again.
+- `atlas serve --host 127.0.0.2` answered every request with 403, and `--host 0.0.0.0` refused every
+  request made to the machine's LAN address. The `Host` check now accepts any IP address and
+  `localhost`, and still refuses other host names (DNS rebinding).
+- A query string that does not parse (`/api/hotspots?limit=abc`) gets a JSON `{"error": ...}` body
+  like every other bad request, instead of plain text.
+- Network plate: hovering a file imported by hundreds of others forced all their labels on top of
+  each other; past 30 neighbours the renderer's label grid now picks which to show. Selecting a file
+  on the network graph or the map scrolls the margin to the `Selected file` box, which was below the
+  fold.
+- File survey: call-graph labels were cut off at both edges of the chart and ran into the next
+  column, because the `.mono` class overrode their font size; the size is now set inline and each
+  label is shortened to its column (file name first), with the full name in a tooltip.
 
 ## [0.1.0] - 2026-12-25
 

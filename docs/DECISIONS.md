@@ -41,7 +41,7 @@ transaction. The server opens the file read-only.
 **Schema version policy.** `store::SCHEMA_VERSION` is bumped whenever a table, the meaning of a
 column, *or what extraction records* changes, because the facts of unchanged files are reused across
 runs. An index with another version is rebuilt from scratch (the server refuses it with a message
-saying to run `atlas index`). The version went from 3 to 4 when Python deferred imports were added,
+saying to run `atlas index`); a database that Atlas did not write is refused instead (see 17). The version went from 3 to 4 when Python deferred imports were added,
 and from 4 to 5 when `require()` and `import()` inside JavaScript and TypeScript functions were.
 
 ## 4. Incremental indexing: re-parse changed files, recompute the graph
@@ -169,8 +169,8 @@ SQLite's `%W` week numbers split the week that spans a new year into two.
 
 ## 13. The server is a local, read-only viewer
 
-axum on 127.0.0.1:47120 by default. It answers only GET and HEAD, refuses any `Host` header that is not
-the address it serves (DNS rebinding), sends no CORS headers, sets a strict Content-Security-Policy,
+axum on 127.0.0.1:47120 by default. It answers only GET and HEAD, refuses any `Host` header that names a host
+other than `localhost` (DNS rebinding; IP addresses are served, see 17), sends no CORS headers, sets a strict Content-Security-Policy,
 `nosniff`, `no-referrer` and `X-Frame-Options: DENY`, opens the database read-only and serves files
 only from the UI bundle. The UI is embedded in the binary with rust-embed, so `atlas` is one file;
 `--ui-dir` serves a folder instead (used while developing the UI). Details in SECURITY.md.
@@ -192,3 +192,29 @@ them need a folder that is *not* inside a git repository.
 
 `canonicalize` returns `\\?\C:\...` on Windows. The repository root is stored and shown in the plain
 `C:\...` form, which people read and other tools accept; UNC shares keep their prefix.
+
+## 17. Decisions made during the independent review (2026-12-25)
+
+These were made by the reviewer, not the original builder; VERIFICATION.md has the evidence.
+
+- **An index marks itself with `PRAGMA application_id`** (`0x41544C53`, "ATLS"), and `Store::open`
+  refuses a database that is not empty, does not carry that id and has no Atlas `meta` row. The
+  schema-version check alone could not tell another program's database from an old index (both can
+  have `user_version` 0), and the old answer was to drop and recreate the tables, which destroyed a
+  file passed to `--db` by mistake. Refusing is the safe default; indexes written by 0.1.0 still have
+  their `meta` row and are upgraded in place.
+- **The `Host` check accepts any IP address and `localhost`**, instead of a fixed list plus the bound
+  address. DNS rebinding needs a host name; an address cannot be rebound. The fixed list made
+  `--host 127.0.0.2` refuse everything and `--host 0.0.0.0` refuse the LAN address the CLI warns
+  about, and the server cannot know the machine's LAN addresses in advance. Vite's dev server uses
+  the same rule (`isHostAllowedInternal` in the installed `ui/node_modules/vite` accepts every IPv4
+  and IPv6 `Host`, and `localhost`).
+- **An unreadable file is a failure, not an empty file.** Its old facts are kept and it is retried on
+  the next run, because indexing it as empty with its current size and time would have hidden it until
+  it changed again.
+- **UI fixes stay small.** Network hover forces labels only for up to 30 neighbours, selection scrolls
+  the margin (never the page) to the details box, and call-graph labels get a fixed size and a
+  per-column character budget. The underlying CSS issue (the `.mono` class overrides the
+  `font-size` attribute of every SVG label that uses it) was left alone elsewhere, because changing it
+  would resize the labels of every chart and invalidate the published screenshots; it is listed in
+  VERIFICATION.md.

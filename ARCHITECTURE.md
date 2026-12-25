@@ -50,7 +50,7 @@ flowchart LR
 | `graph` | A compact directed graph: Tarjan's strongly connected components, BFS shortest cycles, reachability. |
 | `analysis` | Runtime cycles and all-import cycles, fan-in/fan-out, dead-code candidates with reasons and confidence, orphan files. |
 | `git` | The git probe, `git log --numstat -M`, rename following, incremental history, shallow boundaries, per-file history and co-change coupling. |
-| `store` | The SQLite schema, the schema version check, reads and writes of facts and derived tables. |
+| `store` | The SQLite schema, the schema version check, the refusal of databases Atlas did not write (`application_id`), reads and writes of facts and derived tables. |
 | `index` | The pipeline below, with a timer per phase. |
 | `query` | Read-only answers over the store, shared by the CLI and the server. |
 
@@ -121,7 +121,7 @@ same function and prints JSON.
 | `/api/unresolved` | `unresolved` | imports that resolved to nothing, with the reason |
 
 Errors are JSON `{error}` with 400 (bad parameter), 404 (no such file or symbol), 405 (not GET/HEAD),
-403 (foreign `Host`) or 503 (no index, or an index of another schema version).
+403 (a `Host` naming a host other than `localhost`; IP addresses are served) or 503 (no index, or an index of another schema version).
 
 ## The UI
 
