@@ -174,12 +174,18 @@ fn serve_and_query_the_api() {
     assert_eq!(get(&format!("/api/search?q={}", "a".repeat(300))).status, 400);
     assert_eq!(get("/api/search?q=%25").json()["files"].as_array().unwrap().len(), 0);
     assert_eq!(get("/api/nothing-here").status, 404);
-    assert_eq!(get("/api/hotspots?limit=-4").status, 400);
+    let bad_limit = get("/api/hotspots?limit=-4");
+    assert_eq!(bad_limit.status, 400);
+    assert!(bad_limit.json()["error"].as_str().unwrap().contains("limit"), "{}", bad_limit.body);
+    assert_eq!(get("/api/dead?limit=abc").json()["error"].as_str().map(|e| !e.is_empty()), Some(true));
 
-    // Boundaries: other host names, writes and path traversal are refused.
+    // Boundaries: other host names, writes and path traversal are refused. IP addresses are
+    // served (rebinding needs a name), so --host 0.0.0.0 answers at a LAN address.
     assert_eq!(request("GET", "/api/overview", "evil.example:47121").status, 403);
+    assert_eq!(request("GET", "/api/overview", "127.0.0.1.nip.io:47121").status, 403);
     assert_eq!(request("GET", "/api/overview", "").status, 403);
     assert_eq!(request("GET", "/api/overview", "localhost:47121").status, 200);
+    assert_eq!(request("GET", "/api/overview", "192.168.1.20:47121").status, 200);
     assert_eq!(request("POST", "/api/overview", "127.0.0.1:47121").status, 405);
     assert_eq!(request("DELETE", "/", "127.0.0.1:47121").status, 405);
     let trav = get("/../Cargo.toml");

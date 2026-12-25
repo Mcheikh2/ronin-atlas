@@ -1,16 +1,17 @@
 //! Local HTTP server for Ronin Atlas: a read-only JSON API over one index, plus the map UI.
 //!
 //! Boundaries (see SECURITY.md): binds to 127.0.0.1 unless told otherwise, refuses requests whose
-//! `Host` header is not the address it serves (DNS rebinding), sends no CORS headers, opens the
+//! `Host` header is a name other than `localhost` (DNS rebinding), sends no CORS headers, opens the
 //! database read-only, answers only GET and HEAD, and serves files only from the UI bundle.
 
 use std::future::Future;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::{Component, Path as FsPath, PathBuf};
 use std::sync::Arc;
 
 use atlas_core::query::{self, ImpactTarget};
 use atlas_core::store::{Store, StoreError};
+use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
@@ -56,22 +57,14 @@ pub enum ServerError {
 struct Inner {
     db: PathBuf,
     ui_dir: Option<PathBuf>,
-    allowed_hosts: Vec<String>,
 }
 
 #[derive(Clone)]
 pub struct AppState(Arc<Inner>);
 
 impl AppState {
-    pub fn new(db: PathBuf, ui_dir: Option<PathBuf>, bound: IpAddr) -> Self {
-        let mut allowed_hosts = vec!["127.0.0.1".to_string(), "localhost".to_string(), "[::1]".to_string()];
-        if !bound.is_loopback() && !bound.is_unspecified() {
-            allowed_hosts.push(match bound {
-                IpAddr::V4(v4) => v4.to_string(),
-                IpAddr::V6(v6) => format!("[{v6}]"),
-            });
-        }
-        AppState(Arc::new(Inner { db, ui_dir, allowed_hosts }))
+    pub fn new(db: PathBuf, ui_dir: Option<PathBuf>) -> Self {
+        AppState(Arc::new(Inner { db, ui_dir }))
     }
 }
 
@@ -130,6 +123,12 @@ where
     .map(Json)
 }
 
+/// A query string that does not parse (`limit=abc`) gets the same JSON error as other bad input,
+/// instead of axum's plain-text rejection.
+fn params<T>(q: Result<Query<T>, QueryRejection>) -> Result<T, ApiError> {
+    q.map(|Query(p)| p).map_err(|e| ApiError::BadRequest(e.body_text()))
+}
+
 fn parse_id(s: &str, what: &str) -> Result<i64, ApiError> {
     s.parse::<i64>().map_err(|_| ApiError::BadRequest(format!("{what} must be a number, got {s:?}")))
 }
@@ -168,7 +167,11 @@ struct TypesParam {
 }
 
 /// All cycles by default; `types=0` lists only runtime cycles.
-async fn cycles(State(st): State<AppState>, Query(p): Query<TypesParam>) -> ApiResult<Vec<query::CycleOut>> {
+async fn cycles(
+    State(st): State<AppState>,
+    q: Result<Query<TypesParam>, QueryRejection>,
+) -> ApiResult<Vec<query::CycleOut>> {
+    let p = params(q)?;
     let types = p.types.is_none() || flag(&p.types);
     with_store(&st, move |s| Ok(query::cycles(s, types)?)).await
 }
@@ -194,8 +197,11 @@ struct LimitParam {
     limit: Option<usize>,
 }
 
-async fn hotspots(State(st): State<AppState>, Query(p): Query<LimitParam>) -> ApiResult<query::Hotspots> {
-    let n = limit(p.limit, 60);
+async fn hotspots(
+    State(st): State<AppState>,
+    q: Result<Query<LimitParam>, QueryRejection>,
+) -> ApiResult<query::Hotspots> {
+    let n = limit(params(q)?.limit, 60);
     with_store(&st, move |s| Ok(query::hotspots(s, n)?)).await
 }
 
@@ -204,7 +210,11 @@ struct BucketParam {
     bucket: Option<String>,
 }
 
-async fn timeline(State(st): State<AppState>, Query(p): Query<BucketParam>) -> ApiResult<query::Timeline> {
+async fn timeline(
+    State(st): State<AppState>,
+    q: Result<Query<BucketParam>, QueryRejection>,
+) -> ApiResult<query::Timeline> {
+    let p = params(q)?;
     let bucket = match p.bucket.as_deref() {
         None | Some("month") => "month",
         Some("week") => "week",
@@ -221,7 +231,11 @@ struct ImpactParams {
     types: Option<String>,
 }
 
-async fn impact(State(st): State<AppState>, Query(p): Query<ImpactParams>) -> ApiResult<query::Impact> {
+async fn impact(
+    State(st): State<AppState>,
+    q: Result<Query<ImpactParams>, QueryRejection>,
+) -> ApiResult<query::Impact> {
+    let p = params(q)?;
     let file = p.file.as_deref().map(|f| parse_id(f, "file")).transpose()?;
     let symbol = p.symbol.as_deref().map(|o| parse_id(o, "symbol")).transpose()?;
     let types = flag(&p.types);
@@ -254,7 +268,11 @@ struct SearchParams {
     limit: Option<usize>,
 }
 
-async fn search(State(st): State<AppState>, Query(p): Query<SearchParams>) -> ApiResult<query::SearchResult> {
+async fn search(
+    State(st): State<AppState>,
+    q: Result<Query<SearchParams>, QueryRejection>,
+) -> ApiResult<query::SearchResult> {
+    let p = params(q)?;
     let q = p.q.unwrap_or_default();
     if q.chars().count() > 200 {
         return Err(ApiError::BadRequest("search text is longer than 200 characters".into()));
@@ -263,16 +281,16 @@ async fn search(State(st): State<AppState>, Query(p): Query<SearchParams>) -> Ap
     with_store(&st, move |s| Ok(query::search(s, &q, n)?)).await
 }
 
-async fn dead(State(st): State<AppState>, Query(p): Query<LimitParam>) -> ApiResult<query::DeadCode> {
-    let n = limit(p.limit, 500);
+async fn dead(State(st): State<AppState>, q: Result<Query<LimitParam>, QueryRejection>) -> ApiResult<query::DeadCode> {
+    let n = limit(params(q)?.limit, 500);
     with_store(&st, move |s| Ok(query::dead_code(s, n)?)).await
 }
 
 async fn unresolved(
     State(st): State<AppState>,
-    Query(p): Query<LimitParam>,
+    q: Result<Query<LimitParam>, QueryRejection>,
 ) -> ApiResult<Vec<query::UnresolvedImport>> {
-    let n = limit(p.limit, 500);
+    let n = limit(params(q)?.limit, 500);
     with_store(&st, move |s| Ok(query::unresolved(s, n)?)).await
 }
 
@@ -364,13 +382,22 @@ fn host_name(host: &str) -> String {
     host.split(':').next().unwrap_or("").to_ascii_lowercase()
 }
 
+/// The names a request may address: `localhost` and any IP address. DNS rebinding needs a host
+/// name that an attacker's DNS points at this machine, so an address written out is safe to
+/// accept. Accepting every address is what lets `--host 127.0.0.2` work, and `--host 0.0.0.0`
+/// answer at the machine's LAN address, which the server cannot know in advance.
+fn host_allowed(name: &str) -> bool {
+    name == "localhost"
+        || name.parse::<Ipv4Addr>().is_ok()
+        || name.strip_prefix('[').and_then(|s| s.strip_suffix(']')).is_some_and(|s| s.parse::<Ipv6Addr>().is_ok())
+}
+
 /// Refuses requests addressed to another host name: a web page on another origin cannot reach the
 /// API through DNS rebinding, because its requests carry that origin's host name. Also refuses
 /// anything but GET and HEAD, and adds security headers to every response.
-async fn host_guard(State(st): State<AppState>, req: Request, next: Next) -> Response {
+async fn host_guard(req: Request, next: Next) -> Response {
     let host = req.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
-    let name = host_name(host);
-    if !st.0.allowed_hosts.contains(&name) {
+    if !host_allowed(&host_name(host)) {
         return (StatusCode::FORBIDDEN, Json(ErrorBody { error: format!("host {host:?} is not served here") }))
             .into_response();
     }
@@ -407,11 +434,7 @@ pub fn router(state: AppState) -> Router {
         .route("/dead", get(dead))
         .route("/unresolved", get(unresolved))
         .fallback(api_not_found);
-    Router::new()
-        .nest("/api", api)
-        .fallback(ui)
-        .layer(middleware::from_fn_with_state(state.clone(), host_guard))
-        .with_state(state)
+    Router::new().nest("/api", api).fallback(ui).layer(middleware::from_fn(host_guard)).with_state(state)
 }
 
 /// Checks the index, binds, and serves until `shutdown` resolves. `on_ready` receives the address
@@ -434,7 +457,7 @@ where
             if source.kind() == std::io::ErrorKind::AddrInUse { " (the port is taken; pass --port)" } else { "" };
         ServerError::Bind { addr, source, hint }
     })?;
-    let state = AppState::new(cfg.db.clone(), cfg.ui_dir.clone(), cfg.host);
+    let state = AppState::new(cfg.db.clone(), cfg.ui_dir.clone());
     on_ready(listener.local_addr()?);
     axum::serve(listener, router(state)).with_graceful_shutdown(shutdown).await?;
     Ok(())
@@ -447,7 +470,7 @@ pub fn ui_embedded() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{clean_path, host_name};
+    use super::{clean_path, host_allowed, host_name};
 
     #[test]
     fn paths_are_cleaned() {
@@ -467,5 +490,25 @@ mod tests {
         assert_eq!(host_name("[::1]:47120"), "[::1]");
         assert_eq!(host_name("evil.example:47120"), "evil.example");
         assert_eq!(host_name(""), "");
+    }
+
+    #[test]
+    fn hosts_allowed() {
+        for ok in [
+            "localhost:47120",
+            "LOCALHOST",
+            "127.0.0.1:47120",
+            "127.0.0.2:47125",
+            "192.168.1.20:47120",
+            "[::1]:47120",
+            "[FE80::1]",
+        ] {
+            assert!(host_allowed(&host_name(ok)), "{ok} should be served");
+        }
+        for bad in
+            ["", "evil.example:47120", "127.0.0.1.nip.io", "localhost.evil.example", "1.2.3", "[::1", "[evil]:80"]
+        {
+            assert!(!host_allowed(&host_name(bad)), "{bad} should be refused");
+        }
     }
 }
