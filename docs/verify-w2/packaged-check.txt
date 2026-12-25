@@ -1,0 +1,124 @@
+
+$ ./atlas.exe --version
+atlas 0.1.1
+(exit status 0)
+
+$ ./atlas.exe index ../scratch/repo --no-git
+Ronin Atlas 0.1.1 - index of repo
+
+  files      13 indexed, 13 parsed, 0 unchanged
+             TypeScript 10, TSX 3
+  code       91 lines (75 code), 17 symbols
+  imports    18 total: 15 to files, 1 external, 1 unresolved
+  graph      15 file edges, 11 call edges
+  cycles     1 runtime cycle through 3 files; 1 more only through type-only or deferred imports
+  dead code  3 candidates (1 high confidence), 1 orphan file
+  history    not read (--no-git)
+  timing     discover 20 ms, hash 8 ms, parse 1 ms, store facts 1 ms, load facts 0 ms
+             resolve and link 4 ms, analyse 0 ms, write graph 0 ms, git history 0 ms
+  total      35 ms -> ../scratch/repo\.atlas\atlas.db
+(exit status 0)
+
+$ ls -A ../scratch/repo/.atlas
+.gitignore
+atlas.db
+(exit status 0)
+
+$ ./atlas.exe query --repo ../scratch/repo stats --compact | head -c 300; echo
+{"repo_name":"repo","repo_root":"<repo>\\target\\verify-w2\\scratch\\repo","indexed_at":1798207985,"atlas_version":"0.1.1","files":13,"lines":91,"code_lines":75,"symbols":17,"functions":14,"languages":[{"lang":"typescript","files":10,"code_lines":5
+(exit status 0)
+
+$ ls -A ../scratch/repo/.atlas
+.gitignore
+atlas.db
+(exit status 0)
+
+$ sha256sum ../scratch/app.db
+ae7b598531ee668aa5eb9afcded4c0c4b05353b0a369eaf7fc7182d22932fed6 *../scratch/app.db
+(exit status 0)
+
+$ ./atlas.exe index ../scratch/repo --db ../scratch/app.db --no-git
+error: indexing ../scratch/repo: ../scratch/app.db is an SQLite database that Ronin Atlas did not write, so it was left untouched; pass another --db (or delete the file if it is an unfinished index)
+(exit status 1)
+
+$ sha256sum ../scratch/app.db; ls -A ../scratch | grep app.db
+ae7b598531ee668aa5eb9afcded4c0c4b05353b0a369eaf7fc7182d22932fed6 *../scratch/app.db
+app.db
+(exit status 0)
+
+$ ./atlas.exe index ../scratch/repo2 --exclude 'a[' --no-git
+error: indexing ../scratch/repo2: invalid exclude pattern "a[": error parsing glob '!a[': unclosed character class; missing ']'
+(exit status 1)
+
+$ ls -A ../scratch/repo2 | grep -c "^.atlas$"
+0
+(exit status 1)
+
+$ ./atlas.exe index ../scratch/repo2 --db ../scratch/bad.db --exclude 'a[' --no-git
+error: indexing ../scratch/repo2: invalid exclude pattern "a[": error parsing glob '!a[': unclosed character class; missing ']'
+(exit status 1)
+
+$ ls -A ../scratch | grep -c "^bad.db"
+0
+(exit status 1)
+
+$ curl http://127.0.0.1:47120/api/health
+{"ok":true,"version":"0.1.1"}
+[HTTP 200, application/json]
+
+
+$ curl http://127.0.0.1:47120/api/search?q=%00
+{"files":[],"symbols":[]}
+[HTTP 200, application/json]
+
+
+$ curl http://127.0.0.1:47120/api/search?q=button
+{"files":[{"id":11,"path":"src/ui/button.tsx"}],"symbols":[{"file":{"id":11,"path":"src/ui/button.tsx"},"ord":0,"name":"Button","kind":"function","container":null,"line":3}]}
+[HTTP 200, application/json]
+
+
+$ curl -H Host: attacker.example:47120 http://127.0.0.1:47120/api/health
+{"error":"host \"attacker.example:47120\" is not served here"}
+[HTTP 403, application/json]
+
+
+$ curl -H Host: 127.0.0.1.nip.io:47120 http://127.0.0.1:47120/api/health
+{"error":"host \"127.0.0.1.nip.io:47120\" is not served here"}
+[HTTP 403, application/json]
+
+
+$ curl -H Host: 192.168.1.20:47120 http://127.0.0.1:47120/api/health
+{"ok":true,"version":"0.1.1"}
+[HTTP 200, application/json]
+
+
+$ curl -H Host: 127.0.0.2:47120 http://127.0.0.1:47120/api/health
+{"ok":true,"version":"0.1.1"}
+[HTTP 200, application/json]
+
+
+$ curl http://127.0.0.1:47120/api/hotspots?limit=abc
+{"error":"Failed to deserialize query string: limit: invalid digit found in string"}
+[HTTP 400, application/json]
+
+
+$ curl http://127.0.0.1:47120/api/file/999999
+{"error":"no file with id 999999"}
+[HTTP 404, application/json]
+
+
+$ curl -X POST http://127.0.0.1:47120/api/health
+{"error":"the API is read-only"}
+[HTTP 405, application/json]
+
+
+$ curl -I http://127.0.0.1:47120/
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+cache-control: no-cache
+content-security-policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
+x-content-type-options: nosniff
+referrer-policy: no-referrer
+x-frame-options: DENY
+content-l
+  TCP    127.0.0.1:47120        0.0.0.0:0              LISTENING       89984

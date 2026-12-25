@@ -1,19 +1,21 @@
 # Ronin Atlas test run
-# date: 2026-12-25 12:32 UTC
+# date: 2026-12-25 14:03 UTC
 # machine: Windows 11, rustc 1.100.1 (20ddd0171 2026-11-25), node v24.21.0
-# tree: commit 1551b1e (the code of atlas-0.1.1-windows-x64.zip; only docs and screenshots changed after it); run by the wave-2 fix agent
+# tree: commit f40d153 (code of 1551b1e, the code of atlas-0.1.1-windows-x64.zip; later commits change docs only); uncommitted files: 0; run by the independent verifier of the wave-2 fixes
+
+$ bash "$RONIN_ROOT/tools/mem-guard.sh" 3
+mem-guard: 15979 MB available (need 3 GB) - go
+(exit status 0)
 
 $ cargo fmt --all --check
 (exit status 0)
 
 $ cargo clippy --workspace --all-targets --locked -- -D warnings
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.63s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.22s
 (exit status 0)
 
 $ cargo test --workspace --locked
-   Compiling atlas-server v0.1.1 (E:\MCHEIKH - WORKSPACE\ronin-apps\software\ronin-atlas\crates\atlas-server)
-   Compiling atlas-core v0.1.1 (E:\MCHEIKH - WORKSPACE\ronin-apps\software\ronin-atlas\crates\atlas-core)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.62s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.77s
      Running unittests src\main.rs (target\debug\build\atlas-cli/2f7fb209b4a5e896\out\atlas-2f7fb209b4a5e896.exe)
 
 running 1 test
@@ -27,7 +29,7 @@ running 2 tests
 test serve_and_query_the_api ... ok
 test cli_refusals_and_exit_codes ... ok
 
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.53s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.58s
 
      Running tests\regressions.rs (target\debug\build\atlas-cli/7848d6fdcd495818\out\regressions-7848d6fdcd495818.exe)
 
@@ -38,7 +40,7 @@ test index_query_and_serve_leave_no_journal_files ... ok
 test the_server_answers_ip_hosts_and_bad_queries_in_json ... ok
 test an_unreadable_file_is_reported_and_retried ... ok
 
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s
 
      Running unittests src\lib.rs (target\debug\build\atlas-core/95bf26e71b18f927\out\atlas_core-95bf26e71b18f927.exe)
 
@@ -46,59 +48,59 @@ running 39 tests
 test analysis::tests::conventions ... ok
 test extract::rust_lang::tests::base_type_names ... ok
 test discover::tests::rejects_missing_directory ... ok
-test graph::tests::finds_components ... ok
-test git::tests::parses_log_and_follows_renames ... ok
-test git::tests::parses_renames ... ok
-test graph::tests::acyclic_graph_has_no_cycles ... ok
-test graph::tests::closure_reports_distances ... ok
-test discover::tests::checks_exclude_patterns_without_walking ... ok
 test extract::tests::test_files_are_flagged ... ok
-test extract::tests::go_facts ... ok
-test graph::tests::self_loops_are_ignored ... ok
-test extract::tests::broken_source_is_counted_not_fatal ... ok
 test extract::tests::ambient_and_object_members_are_flagged ... ok
-test index::tests::verbatim_prefix_is_dropped ... ok
-test graph::tests::shortest_cycle_prefers_short_loop ... ok
-test lang::tests::detects_extensions ... ok
-test extract::tests::python_imports_that_do_not_run_at_load ... ok
-test lang::tests::names_round_trip ... ok
-test extract::tests::python_facts ... ok
+test discover::tests::checks_exclude_patterns_without_walking ... ok
 test extract::tests::typescript_import_elision ... ok
-test query::tests::helpers ... ok
-test extract::tests::typescript_imports ... ok
-test extract::tests::typescript_symbols_and_exports ... ok
-test extract::tests::rust_facts ... ok
-test query::tests::the_dominant_folder_is_split ... ok
-test extract::tests::typescript_calls ... ok
-test resolve::ecma::tests::patterns_and_package_names ... ok
+test extract::tests::go_facts ... ok
 test extract::tests::ecmascript_imports_inside_functions_are_deferred ... ok
+test extract::tests::python_facts ... ok
+test extract::tests::python_imports_that_do_not_run_at_load ... ok
+test extract::tests::broken_source_is_counted_not_fatal ... ok
+test git::tests::parses_renames ... ok
+test git::tests::parses_log_and_follows_renames ... ok
+test graph::tests::acyclic_graph_has_no_cycles ... ok
+test extract::tests::rust_facts ... ok
+test graph::tests::shortest_cycle_prefers_short_loop ... ok
+test extract::tests::typescript_calls ... ok
+test graph::tests::closure_reports_distances ... ok
+test extract::tests::typescript_imports ... ok
+test graph::tests::finds_components ... ok
+test index::tests::verbatim_prefix_is_dropped ... ok
+test graph::tests::self_loops_are_ignored ... ok
+test lang::tests::detects_extensions ... ok
+test lang::tests::names_round_trip ... ok
+test extract::tests::typescript_symbols_and_exports ... ok
+test query::tests::helpers ... ok
+test resolve::ecma::tests::patterns_and_package_names ... ok
+test query::tests::the_dominant_folder_is_split ... ok
 test resolve::jsonc::tests::reads_tsconfig_style_json ... ok
-test resolve::jsonc::tests::rejects_garbage ... ok
 test resolve::rust::tests::cargo_names_and_roots ... ok
+test resolve::jsonc::tests::rejects_garbage ... ok
 test resolve::tests::path_helpers ... ok
+test discover::tests::walks_and_filters ... ok
 test graph::tests::deep_chain_does_not_overflow ... ok
 test extract::tests::deep_nesting_does_not_overflow ... ok
-test discover::tests::walks_and_filters ... ok
 test store::tests::readers_leave_no_wal_files_behind ... ok
 test store::tests::round_trips_files_and_rebuilds_on_version_change ... ok
 test store::tests::leaves_other_programs_databases_alone ... ok
 
-test result: ok. 39 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+test result: ok. 39 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
 
      Running tests\fixtures.rs (target\debug\build\atlas-core/31b604540a49e716\out\fixtures-31b604540a49e716.exe)
 
 running 9 tests
-test declarations_and_object_methods_are_not_dead ... ok
 test go_fixture ... ok
-test overview_hotspots_search ... ok
+test declarations_and_object_methods_are_not_dead ... ok
 test rust_fixture ... ok
+test overview_hotspots_search ... ok
 test typescript_impact ... ok
-test typescript_complexity_and_symbols ... ok
 test search_text_with_a_nul_matches_nothing ... ok
+test typescript_complexity_and_symbols ... ok
 test typescript_fixture ... ok
 test python_fixture ... ok
 
-test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
 
      Running tests\history.rs (target\debug\build\atlas-core/43e709a97ec7aa02\out\history-43e709a97ec7aa02.exe)
 
@@ -106,7 +108,7 @@ running 2 tests
 test folder_without_git_has_no_history ... ok
 test history_follows_renames_and_updates_incrementally ... ok
 
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.40s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.26s
 
      Running tests\incremental.rs (target\debug\build\atlas-core/97e216bd9a18aaad\out\incremental-97e216bd9a18aaad.exe)
 
@@ -117,14 +119,14 @@ test excluded_and_skipped_files ... ok
 test unreadable_files_are_reported_and_retried ... ok
 test only_changed_files_are_parsed ... ok
 
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.52s
 
      Running unittests src\lib.rs (target\debug\build\atlas-server/09b9688617aa753c\out\atlas_server-09b9688617aa753c.exe)
 
 running 3 tests
+test tests::paths_are_cleaned ... ok
 test tests::host_names ... ok
 test tests::hosts_allowed ... ok
-test tests::paths_are_cleaned ... ok
 
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
@@ -147,18 +149,17 @@ THIRD_PARTY_NOTICES.md is up to date: 132 crates (117 in the binary), 26 npm pac
 (exit status 0)
 
 $ cargo build --release --locked
-   Compiling atlas-core v0.1.1 (E:\MCHEIKH - WORKSPACE\ronin-apps\software\ronin-atlas\crates\atlas-core)
    Compiling atlas-server v0.1.1 (E:\MCHEIKH - WORKSPACE\ronin-apps\software\ronin-atlas\crates\atlas-server)
    Compiling atlas-cli v0.1.1 (E:\MCHEIKH - WORKSPACE\ronin-apps\software\ronin-atlas\crates\atlas-cli)
-    Finished `release` profile [optimized] target(s) in 24.80s
+    Finished `release` profile [optimized] target(s) in 37.31s
 (exit status 0)
 
-$ (cd ui && npm run build && npm run e2e)
+$ cd ui && npm run build && npm run e2e; cd ..
 
 > ronin-atlas-ui@0.1.1 build
 > tsc --noEmit && vite build
 
-vite v8.4.6 building client environment for production...
+[36mvite v8.4.6 [32mbuilding client environment for production...[36m[39m
 transforming...
 ✓ 35 modules transformed.
 rendering chunks...
@@ -174,7 +175,7 @@ dist/assets/source-serif-4-latin-600-italic-BYz3Th4E.woff2       21.58 kB
 dist/assets/index-CVDOY7uQ.css                                   12.48 kB │ gzip:  3.47 kB
 dist/assets/index-D8wjWx4O.js                                   258.02 kB │ gzip: 71.60 kB
 
-✓ built in 197ms
+[32m✓ built in 480ms[39m
 
 > ronin-atlas-ui@0.1.1 e2e
 > node e2e/ui.e2e.mjs
@@ -219,81 +220,3 @@ ok   no unexpected console or page errors
 
 36 passed, 0 failed
 (exit status 0)
-
-# The same tests against the binary extracted from builds/ronin-atlas/atlas-0.1.1-windows-x64.zip,
-# run by `node scripts/release.mjs --out ../../builds/ronin-atlas --test` at commit 1551b1e (see BUILD.txt there).
-
-$ ATLAS_BIN=<extracted atlas.exe> cargo test --locked -p atlas-cli --tests --no-fail-fast
-running 1 test
-test tests::thousands ... ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-
-running 2 tests
-test serve_and_query_the_api ... ok
-test cli_refusals_and_exit_codes ... ok
-
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
-
-
-running 5 tests
-test a_failed_index_leaves_no_files ... ok
-test a_database_of_another_program_is_left_untouched ... ok
-test index_query_and_serve_leave_no_journal_files ... ok
-test the_server_answers_ip_hosts_and_bad_queries_in_json ... ok
-test an_unreadable_file_is_reported_and_retried ... ok
-
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
-
-
-    Blocking waiting for file lock on package cache
-   Compiling atlas-core v0.1.1 (E:\MCHEIKH - WORKSPACE\ronin-apps\software\ronin-atlas\crates\atlas-core)
-   Compiling atlas-server v0.1.1 (E:\MCHEIKH - WORKSPACE\ronin-apps\software\ronin-atlas\crates\atlas-server)
-   Compiling atlas-cli v0.1.1 (E:\MCHEIKH - WORKSPACE\ronin-apps\software\ronin-atlas\crates\atlas-cli)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 24.28s
-     Running unittests src\main.rs (target\debug\build\atlas-cli/2f7fb209b4a5e896\out\atlas-2f7fb209b4a5e896.exe)
-     Running tests\e2e.rs (target\debug\build\atlas-cli/b540b702118be92a\out\e2e-b540b702118be92a.exe)
-     Running tests\regressions.rs (target\debug\build\atlas-cli/7848d6fdcd495818\out\regressions-7848d6fdcd495818.exe)
-
-$ (in the exported source copy) ATLAS_BIN=<extracted atlas.exe> ATLAS_E2E_UI=embedded node ui/e2e/ui.e2e.mjs
-binary: E:\MCHEIKH - WORKSPACE\ronin-apps\software\ronin-atlas\target\release-work\unzipped\atlas.exe (atlas 0.1.1); UI: embedded in the binary
-ok   contrast of ink (#1c1a16) on every paper tone >= 4.5:1: 12.16:1
-ok   contrast of ink-2 (secondary text) (#474137) on every paper tone >= 4.5:1: 7.07:1
-ok   contrast of ink-3 (faint text) (#625a4c) on every paper tone >= 4.5:1: 4.76:1
-ok   contrast of oxide (cycles, hotspots) (#a2381f) on every paper tone >= 4.5:1: 4.71:1
-ok   atlas index of the fixture exits 0
-ok   server answers /api/health: 74 ms after spawn
-ok   the binary embeds the UI built in ui/dist: served assets/index-D8wjWx4O.js, ui/dist has assets/index-D8wjWx4O.js
-ok   map plate shows the survey facts
-ok   map draws on a canvas with a size
-ok   map margin lists the territories
-ok   '/' focuses the search box
-ok   search lists button.tsx: button.tsx src/ui/button.tsx
-ok   Enter opens the file survey: src/ui/button.tsx
-ok   file survey shows its metrics
-ok   import() inside a function is tagged deferred: src/lazy.tsdeferred line 6
-ok   file survey (call graph): 5 SVG labels draw at the size the code gives them
-ok   network canvas is drawn
-ok   cycles plate lists the runtime cycle of 3 files: Runtime cycles · 1 | Cycle 1 · 3 files | a.ts → b.ts → c.ts
-ok   cycles plate lists the type-only cycle
-ok   hotspots explain that there is no history
-ok   hotspots draw one dot per source file
-ok   hotspots: 21 SVG labels draw at the size the code gives them
-ok   evolution says the index has no git history
-ok   bucket switch marks the pressed button: Months
-ok   impact of the widest-reaching file: src/ui/icons.tsx: Changing src/ui/icons.tsx can reach 4 files (33% of the others) up to 3 steps away, following runtime imports.
-ok   impact draws range rings
-ok   impact: 8 SVG labels draw at the size the code gives them
-ok   type-only toggle reloads the impact with types=1
-ok   dead code lists deadHelper, UnusedIcon and lonely
-ok   confidence filter keeps only high-confidence rows: 1 rows
-ok   unknown file shows an error message
-ok   the atlas recovers after an error
-ok   every control on the map plate has an accessible name
-ok   keyboard focus draws a visible outline: BUTTON solid 2px
-ok   seven plates are reachable as links: 7
-ok   dead-code rows link to file surveys (keyboard route): 4
-ok   no unexpected console or page errors
-
-37 passed, 0 failed

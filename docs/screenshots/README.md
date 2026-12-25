@@ -119,3 +119,9 @@ server was then stopped by its process ID, started again with the same command f
 | `impact.png` | `#/impact/535` | As above, with the ring labels at 11 units and the centre label at 12.5. |
 | `evolution.png` | `#/evolution` | As above; the peak label `60,323` now fits between its two markers. |
 | `review-evolution-weeks.png` | `#/evolution?bucket=week`, focus on the chart, `End` then `←` three times | As in the review captures; the same tooltip figures. The keyboard cursor still crosses the peak label, which is listed as open in VERIFICATION.md. The `review-steps.json` run that followed took this file again with the same steps, and that later file is the one kept. |
+
+## Wave 2 fix verification (independent verifier, 2026-12-25)
+
+| File | Command or steps | What it shows |
+|---|---|---|
+| `verify-w2-packaged-serve.png` | `atlas.exe` unzipped from `builds/ronin-atlas/atlas-0.1.1-windows-x64.zip` into `target/verify-w2/unzip/`, then `./atlas.exe index ../scratch/repo --no-git` and `./atlas.exe serve ../scratch/repo --port 47120` on a copy of `tests/fixtures/ts-app` (`docs/verify-w2/packaged-check.sh`); `node "$RONIN_ROOT/tools/shot-web.mjs" --url http://127.0.0.1:47120 --out docs/screenshots/verify-w2-packaged-serve.png --width 1440 --height 900 --wait-ms 1500` | The map served by the packaged binary from a scratch folder, with the UI built into it: Plate I of the fixture (13 files, 75 code lines, the runtime cycle `a.ts`, `b.ts`, `c.ts` in red, three territories); shot-web reported no console errors. Labels still run into neighbouring dots in the `ui` and `types` territories (the open "label collisions" issue). |

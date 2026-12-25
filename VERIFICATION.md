@@ -506,3 +506,60 @@ Not checked:
 - Running the unsigned binary as a downloaded copy (it needs `vcruntime140.dll`).
 - For the Rust standard library, the notices quote its licence summary (`COPYRIGHT-library.html`)
   and carry the MIT, Apache-2.0 and Unicode-3.0 texts it names; the file itself is not shipped.
+
+## Wave 2 fix verification (independent verifier, 2026-12-25)
+
+An agent that did not write the fixes (roles: software QA engineer, defensive security reviewer,
+release engineer) checked the wave-2 fixes on 2026-12-25, 14:00 to 15:30 UTC, at commit `f40d153`
+(`git log cd39fbc..f40d153`: the nine fix commits `49c8960` to `1551b1e` listed above, then the
+record). Scratch went to the git-ignored `target/verify-w2/` and was deleted afterwards; the check of
+the packaged binary is kept in [`docs/verify-w2/`](docs/verify-w2/).
+
+**Verdict: fixed and verified.** Every fix listed above was seen working in the packaged binary,
+and the archive is the build of `1551b1e`, the last code commit. Nothing found that the wave-2
+record overstates.
+
+### Tests
+
+| Command | Result |
+| --- | --- |
+| the steps of `tests/last-run.txt`, run again (mem-guard; `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `cargo test --workspace --locked`; `node scripts/third-party.mjs --check`; `cargo build --release --locked`; `cd ui && npm run build && npm run e2e`), output now in `tests/last-run.txt` (2026-12-25 14:03 UTC) | every step exit 0: fmt and clippy clean; cargo test **66 passed, 0 failed** (1 + 2 + 5 + 39 + 9 + 2 + 5 + 3); notices up to date; UI browser test **36 passed, 0 failed**. **102 passed, 0 failed**, as recorded by the fix agent |
+
+### The release archive (`../../builds/ronin-atlas/`)
+
+| Check | Result |
+| --- | --- |
+| `sha256sum -c SHA256SUMS.txt` | OK |
+| built from the latest code | `BUILD.txt` names `1551b1e` (committed 12:26:48 UTC, built 12:28:29 UTC). `git diff --stat 1551b1e f40d153` touches only docs, screenshots, `tests/last-run.txt`, the manifest and the root README; the README in the archive is `packaging/README.md` of `1551b1e` with its placeholders filled in (version, platform, commit), which matches |
+| contents | unzipped into `target/verify-w2/unzip/`: `atlas.exe`, `README.md`, `LICENSE` and `THIRD_PARTY_NOTICES.md`, each with the SHA-256 `BUILD.txt` gives; `LICENSE` and `THIRD_PARTY_NOTICES.md` equal the repository's; `atlas.exe --version` prints `atlas 0.1.1` |
+| `ATLAS_BIN=<unzipped atlas.exe> cargo test --locked -p atlas-cli --tests --no-fail-fast` | **8 passed, 0 failed**, including the five program-level regressions (failed index, foreign database, journal files, IP hosts and JSON errors, unreadable file) |
+| `ATLAS_BIN=<unzipped atlas.exe> ATLAS_E2E_UI=embedded node ui/e2e/ui.e2e.mjs` | **37 passed, 0 failed**: the UI built into the binary, on port 47123 |
+
+### The fixes, run by hand from a scratch folder
+
+`bash docs/verify-w2/packaged-check.sh` ran the unzipped `atlas.exe` from its own folder against a
+copy of `tests/fixtures/ts-app`; full output in
+[`docs/verify-w2/packaged-check.txt`](docs/verify-w2/packaged-check.txt).
+
+| Command | Result |
+| --- | --- |
+| `./atlas.exe index ../scratch/repo --no-git`, then `query --repo ../scratch/repo stats --compact` | exit 0 (13 files, 1 runtime cycle through 3 files, 3 dead-code candidates); `.atlas/` holds only `.gitignore` and `atlas.db` after the index and after the query: no `-wal` or `-shm` |
+| `./atlas.exe index ../scratch/repo --db ../scratch/app.db --no-git`, where `app.db` is an SQLite file another program wrote (made with Python's `sqlite3`) | exit 1, "is an SQLite database that Ronin Atlas did not write, so it was left untouched"; its SHA-256 is the same before and after; no journal file beside it |
+| `./atlas.exe index ../scratch/repo2 --exclude 'a[' --no-git`, and the same with `--db ../scratch/bad.db` | exit 1, "invalid exclude pattern"; no `repo2/.atlas/` and no `bad.db` created |
+| `./atlas.exe serve ../scratch/repo --port 47120`, then `curl` | `/api/health` 200 JSON; `/api/search?q=%00` gives `{"files":[],"symbols":[]}`; `q=button` finds `src/ui/button.tsx` and the `Button` symbol; Host `attacker.example` and `127.0.0.1.nip.io` 403 (JSON); Host `192.168.1.20` and `127.0.0.2` 200; `limit=abc` 400 as JSON; unknown file id 404 as JSON; `POST` 405; `/` carries the CSP, `nosniff`, `no-referrer` and `DENY` headers. The page was captured (`docs/screenshots/verify-w2-packaged-serve.png`). The server was stopped with `taskkill /PID <pid> /F`; even after that forced stop `.atlas/` held no `-wal` or `-shm` file |
+
+### Processes
+
+Started and stopped by this verifier: the `atlas serve` above (port 47120, stopped by its Windows
+PID), and the servers and Chrome instances the test suites start and stop themselves (ports 47121 to
+47128). Nothing was left listening on 47120 to 47129. No process this verifier did not start was
+touched.
+
+### This record
+
+The verifier's own changes (this section, `tests/last-run.txt`, the manifest and the files named
+above) are committed in one commit on top of `f40d153`. It changes records only, no product code,
+test or asset (a script it adds is one of the verifier's probes, kept beside its output), so the
+release files stay those built from `1551b1e`, which this section checked; the zip in `builds/`
+holds the program, its README (made from `packaging/README.md`), `LICENSE` and the notices, none of
+which this commit touches. No release file was made again: a verifier does not change release files.
