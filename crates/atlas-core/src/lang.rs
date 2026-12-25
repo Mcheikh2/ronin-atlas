@@ -62,6 +62,10 @@ impl Lang {
     }
 
     /// TypeScript, TSX and JavaScript share one module system and one extractor.
+    pub fn is_typescript(self) -> bool {
+        matches!(self, Lang::TypeScript | Lang::Tsx)
+    }
+
     pub fn is_ecmascript(self) -> bool {
         matches!(self, Lang::TypeScript | Lang::Tsx | Lang::JavaScript)
     }

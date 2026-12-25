@@ -105,7 +105,7 @@ fn serve_and_query_the_api() {
     let out = atlas().arg("index").arg(&repo).arg("--db").arg(&db).args(["--no-git", "--json"]).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(report["files"], 12);
+    assert_eq!(report["files"], 13);
     assert_eq!(report["runtime_cycles"], 1);
 
     let started = Instant::now();
@@ -120,11 +120,11 @@ fn serve_and_query_the_api() {
     assert!(!h.head.contains("access-control-allow-origin"));
 
     let o = get("/api/overview").json();
-    assert_eq!((o["files"].as_i64(), o["runtime_cycles"].as_i64(), o["repo_name"].as_str()), (Some(12), Some(1), Some("ts-app")));
+    assert_eq!((o["files"].as_i64(), o["runtime_cycles"].as_i64(), o["repo_name"].as_str()), (Some(13), Some(1), Some("ts-app")));
 
     let g = get("/api/files").json();
-    assert_eq!(g["nodes"].as_array().unwrap().len(), 12);
-    assert_eq!(g["edges"].as_array().unwrap().len(), 13);
+    assert_eq!(g["nodes"].as_array().unwrap().len(), 13);
+    assert_eq!(g["edges"].as_array().unwrap().len(), 15);
     let cycle_edges = g["edges"].as_array().unwrap().iter().filter(|e| e["cycle"] == true).count();
     assert_eq!(cycle_edges, 3);
 

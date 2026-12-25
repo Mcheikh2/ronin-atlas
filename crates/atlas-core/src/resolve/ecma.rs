@@ -19,6 +19,9 @@ const ASSET_EXTENSIONS: &[&str] = &[
 /// The effective `paths`/`baseUrl` of one tsconfig or jsconfig.
 #[derive(Debug, Clone, Default)]
 pub(super) struct TsConfig {
+    /// `verbatimModuleSyntax` (or the older `preserveValueImports` / `importsNotUsedAsValues`):
+    /// imports are emitted as written, so unused or type-only-used imports stay.
+    keeps_imports: bool,
     base_url: Option<String>,
     paths: Vec<(String, Vec<String>)>,
     paths_base: String,
@@ -31,6 +34,7 @@ pub(super) struct TsConfigs {
 
 #[derive(Default)]
 struct Effective {
+    keeps_imports: Option<bool>,
     base_url: Option<String>,
     paths: Option<(Vec<(String, Vec<String>)>, String)>,
 }
@@ -58,9 +62,20 @@ fn load_effective(rel: &str, read: &dyn Fn(&str) -> Option<String>, depth: u32) 
             if parent.paths.is_some() {
                 eff.paths = parent.paths;
             }
+            if parent.keeps_imports.is_some() {
+                eff.keeps_imports = parent.keeps_imports;
+            }
         }
     }
     let opts = &json["compilerOptions"];
+    let keeps = [
+        opts["verbatimModuleSyntax"].as_bool(),
+        opts["preserveValueImports"].as_bool(),
+        opts["importsNotUsedAsValues"].as_str().map(|v| v != "remove"),
+    ];
+    if keeps.iter().any(|k| k.is_some()) {
+        eff.keeps_imports = Some(keeps.iter().any(|k| *k == Some(true)));
+    }
     if let Some(b) = opts["baseUrl"].as_str() {
         eff.base_url = join(dir, b);
     }
@@ -88,9 +103,15 @@ impl TsConfigs {
             let eff = load_effective(rel, read, 0);
             let (paths, paths_dir) = eff.paths.unwrap_or_default();
             let paths_base = eff.base_url.clone().unwrap_or(paths_dir);
-            by_dir.insert(dirname(rel).to_string(), TsConfig { base_url: eff.base_url, paths, paths_base });
+            let keeps_imports = eff.keeps_imports.unwrap_or(false);
+            by_dir.insert(dirname(rel).to_string(), TsConfig { keeps_imports, base_url: eff.base_url, paths, paths_base });
         }
         TsConfigs { by_dir }
+    }
+
+    /// Does the config that governs `dir` emit imports exactly as written?
+    pub(super) fn keeps_imports(&self, dir: &str) -> bool {
+        self.nearest(dir).is_some_and(|c| c.keeps_imports)
     }
 
     /// The closest config at or above `dir`.

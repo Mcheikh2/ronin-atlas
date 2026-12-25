@@ -303,7 +303,7 @@ fn write_derived(store: &mut Store, ids: &[i64], facts: &[&FileFacts], linked: &
     )?;
     {
         let mut st = tx.prepare(
-            "INSERT INTO imports(file_id, ord, line, spec, kind, type_only, reexport, status, detail, targets) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            "INSERT INTO imports(file_id, ord, line, spec, kind, type_only, elided, reexport, status, detail, targets) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         )?;
         for (fi, f) in facts.iter().enumerate() {
             for (k, imp) in f.imports.iter().enumerate() {
@@ -314,7 +314,9 @@ fn write_derived(store: &mut Store, ids: &[i64], facts: &[&FileFacts], linked: &
                     Resolution::Unresolved(why) => (Some(why.clone()), None),
                     Resolution::Asset => (None, None),
                 };
-                st.execute(params![id(fi as u32), k as i64, imp.line, imp.spec, imp.kind.as_str(), imp.type_only, imp.reexport, r.status(), detail, targets])?;
+                let erased = linked.erased[fi][k];
+                let elided = erased && !imp.type_only;
+                st.execute(params![id(fi as u32), k as i64, imp.line, imp.spec, imp.kind.as_str(), erased, elided, imp.reexport, r.status(), detail, targets])?;
             }
         }
         let mut st = tx.prepare("INSERT INTO file_edges(src, dst, imports, type_only, calls) VALUES (?1, ?2, ?3, ?4, ?5)")?;

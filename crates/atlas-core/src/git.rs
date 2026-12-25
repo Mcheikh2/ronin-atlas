@@ -156,13 +156,13 @@ pub fn follow_renames(commits: &mut [Commit]) {
     }
 }
 
-fn boundary_commits(root: &Path) -> HashSet<String> {
-    let Ok(shallow) = git(root, &["rev-parse", "--is-shallow-repository"]) else { return HashSet::new() };
-    if shallow.trim() != "true" {
+/// Commits at the edge of a shallow clone: their parents were not fetched, so their diffs would
+/// count the whole tree as added. `shallow_file` is what `git rev-parse --git-path shallow` printed.
+fn boundary_commits(root: &Path, is_shallow: bool, shallow_file: &str) -> HashSet<String> {
+    if !is_shallow {
         return HashSet::new();
     }
-    let Ok(file) = git(root, &["rev-parse", "--git-path", "shallow"]) else { return HashSet::new() };
-    let path = root.join(file.trim());
+    let path = root.join(shallow_file.trim());
     std::fs::read_to_string(path).map(|s| s.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()).unwrap_or_default()
 }
 
@@ -170,19 +170,34 @@ fn boundary_commits(root: &Path) -> HashSet<String> {
 /// (coupling is kept only between them).
 pub fn update(root: &Path, store: &mut Store, max_commits: usize, indexed: &HashSet<String>) -> Result<GitReport, GitError> {
     let start = Instant::now();
-    let not_git = |store: &mut Store| -> Result<GitReport, GitError> {
+    let not_git = |store: &mut Store, why: &str| -> Result<GitReport, GitError> {
         let tx = store.conn_mut().transaction()?;
         tx.execute_batch("DELETE FROM changes; DELETE FROM commits; DELETE FROM file_history; DELETE FROM cochange; DELETE FROM meta WHERE key = 'git_head';")?;
         tx.commit()?;
-        Ok(GitReport { mode: "not a git repository".into(), head: None, commits_read: 0, commits_total: 0, shallow: false, ms: 0.0 })
+        Ok(GitReport { mode: why.into(), head: None, commits_read: 0, commits_total: 0, shallow: false, ms: 0.0 })
     };
-    if git(root, &["rev-parse", "--is-inside-work-tree"]).is_err() {
-        return not_git(store);
+    // One process for four answers: starting git costs 100-250 ms on some Windows machines.
+    let probe = match git(root, &["rev-parse", "--is-inside-work-tree", "--is-shallow-repository", "--git-path", "shallow", "HEAD"]) {
+        Ok(out) => out,
+        Err(GitError::Spawn(_)) => return not_git(store, "git not found"),
+        Err(GitError::Failed(_, err)) if err.contains("not a git repository") => return not_git(store, "not a git repository"),
+        Err(GitError::Failed(_, err)) if err.contains("ambiguous argument 'HEAD'") || err.contains("unknown revision") => {
+            return not_git(store, "no commits yet");
+        }
+        Err(e) => {
+            let first = e.to_string().lines().next().unwrap_or("").to_string();
+            return not_git(store, &format!("history not read: {first}"));
+        }
+    };
+    let lines: Vec<&str> = probe.lines().map(str::trim).collect();
+    let [inside, shallow, shallow_file, head] = lines[..] else {
+        return not_git(store, "not a git repository");
+    };
+    if inside != "true" {
+        return not_git(store, "not a git repository");
     }
-    let Ok(head) = git(root, &["rev-parse", "HEAD"]).map(|h| h.trim().to_string()) else {
-        return not_git(store); // a repository without commits
-    };
-    let boundary = boundary_commits(root);
+    let head = head.to_string();
+    let boundary = boundary_commits(root, shallow == "true", shallow_file);
     let stored = store.meta("git_head")?;
     let stored_max = store.meta("git_max_commits")?;
     let same_limit = stored_max.as_deref() == Some(max_commits.to_string().as_str());

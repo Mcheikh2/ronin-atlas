@@ -37,6 +37,23 @@ impl Rules for Ecma {
                 false
             }
             "export_statement" => export_statement(w, node),
+            // Types are erased: names used only here do not keep an import at runtime.
+            "type_annotation" | "type_arguments" | "type_parameters" | "implements_clause" | "extends_type_clause"
+            | "type_predicate_annotation" | "asserts_annotation" | "ambient_declaration" | "opting_type_annotation"
+            | "omitting_type_annotation" => {
+                if w.lang.is_typescript() {
+                    w.mark_type_leaves(node);
+                }
+                true
+            }
+            "as_expression" | "satisfies_expression" => {
+                if w.lang.is_typescript() {
+                    if let Some(t) = node.named_child(1) {
+                        w.mark_type_leaves(t);
+                    }
+                }
+                true
+            }
             "function_declaration" | "generator_function_declaration" => {
                 named(w, node, SymbolKind::Function);
                 true
@@ -47,10 +64,12 @@ impl Rules for Ecma {
             }
             "interface_declaration" => {
                 named(w, node, SymbolKind::Interface);
+                w.mark_type_leaves(node);
                 true
             }
             "type_alias_declaration" => {
                 named(w, node, SymbolKind::TypeAlias);
+                w.mark_type_leaves(node);
                 true
             }
             "enum_declaration" => {
@@ -135,6 +154,10 @@ impl Rules for Ecma {
         )
     }
 
+    fn is_value_leaf(&self, w: &Walker<'_>, kind: &str) -> bool {
+        w.lang.is_typescript() && matches!(kind, "identifier" | "shorthand_property_identifier")
+    }
+
     fn is_comment(&self, kind: &str) -> bool {
         matches!(kind, "comment" | "html_comment")
     }
@@ -145,6 +168,20 @@ impl Rules for Ecma {
         for s in w.facts.symbols.iter_mut() {
             if s.parent.is_none() && locals.contains(&s.name) {
                 s.exported = true;
+            }
+        }
+        // TypeScript drops an import whose bindings are never used as values (only as types, or not
+        // at all). Such an import is no runtime dependency.
+        if w.lang.is_typescript() {
+            let values = &w.value_names;
+            for imp in w.facts.imports.iter_mut() {
+                let plain = imp.kind == ImportKind::Static && !imp.type_only && !imp.reexport;
+                let binds = !imp.bindings.is_empty() || imp.namespace.is_some();
+                if plain && binds {
+                    let used = imp.bindings.iter().any(|b| values.contains(&b.local))
+                        || imp.namespace.as_ref().is_some_and(|n| values.contains(n));
+                    imp.elided = !used;
+                }
             }
         }
     }
@@ -291,17 +328,23 @@ fn export_statement(w: &mut Walker<'_>, node: Node<'_>) -> bool {
         return false;
     }
     if let Some(clause) = child_of_kind(node, "export_clause") {
+        let type_export = has_token(node, "type");
         let mut c = clause.walk();
         for spec in clause.named_children(&mut c).filter(|s| s.kind() == "export_specifier") {
             let Some(name) = w.field_text(spec, "name") else { continue };
             let exported = w.field_text(spec, "alias").unwrap_or(name);
             w.facts.exports.push(ExportAlias { local: name.to_string(), exported: exported.to_string() });
+            // Exporting an imported name keeps its import alive (unless `export type`).
+            if !type_export && !has_token(spec, "type") {
+                w.value_names.insert(name.to_string());
+            }
         }
         return false;
     }
     if let Some(value) = node.child_by_field_name("value") {
         if value.kind() == "identifier" {
             let local = w.text(value).to_string();
+            w.value_names.insert(local.clone());
             w.facts.exports.push(ExportAlias { local: local.clone(), exported: "default".into() });
             // The identifier is a use of the local symbol only through the export; keep it out of refs.
             return false;

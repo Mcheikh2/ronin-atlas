@@ -86,6 +86,10 @@ pub(crate) trait Rules {
     fn is_nesting(&self, node: Node<'_>) -> bool;
     /// Leaf kinds whose text is an identifier reference.
     fn is_ref_leaf(&self, kind: &str) -> bool;
+    /// Leaf kinds that use a name as a value when they are not inside a type (TypeScript).
+    fn is_value_leaf(&self, _w: &Walker<'_>, _kind: &str) -> bool {
+        false
+    }
     fn is_comment(&self, kind: &str) -> bool;
     /// Language post-processing after the walk.
     fn finish(&self, _w: &mut Walker<'_>) {}
@@ -120,6 +124,10 @@ pub(crate) struct Walker<'s> {
     ref_set: HashSet<(Option<u32>, String)>,
     /// Leaves whose identifier is part of a declaration header, not a use (`impl Foo`, Go receivers).
     no_ref: HashSet<usize>,
+    /// Leaves inside a type (annotations, type arguments, interfaces): uses there are erased.
+    type_leaves: HashSet<usize>,
+    /// Names used as values somewhere in the file (TypeScript import elision).
+    pub value_names: HashSet<String>,
 }
 
 impl<'s> Walker<'s> {
@@ -137,6 +145,21 @@ impl<'s> Walker<'s> {
             code_rows: vec![false; rows],
             ref_set: HashSet::new(),
             no_ref: HashSet::new(),
+            type_leaves: HashSet::new(),
+            value_names: HashSet::new(),
+        }
+    }
+
+    /// Leaves under `node` are in a type position: they do not keep an import alive at runtime.
+    pub fn mark_type_leaves(&mut self, node: Node<'_>) {
+        let mut stack = vec![node];
+        while let Some(n) = stack.pop() {
+            if n.child_count() == 0 {
+                self.type_leaves.insert(n.id());
+                continue;
+            }
+            let mut c = n.walk();
+            stack.extend(n.children(&mut c));
         }
     }
 
@@ -178,6 +201,12 @@ impl<'s> Walker<'s> {
                     if node.is_named() && rules.is_ref_leaf(node.kind()) && !self.no_ref.contains(&node.id()) {
                         let name = self.text(node).to_string();
                         self.add_ref(name);
+                    }
+                    if node.is_named() && rules.is_value_leaf(self, node.kind()) && !self.type_leaves.contains(&node.id()) {
+                        let name = self.text(node);
+                        if !self.value_names.contains(name) {
+                            self.value_names.insert(name.to_string());
+                        }
                     }
                 } else if !descend {
                     self.mark_rows(node);

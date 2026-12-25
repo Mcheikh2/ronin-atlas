@@ -124,6 +124,12 @@ impl Layout {
         }
     }
 
+    /// Is this import of file `from` gone at runtime? `import type`, and in TypeScript an import
+    /// whose bindings are used only as types (or not at all), unless the tsconfig keeps imports.
+    pub fn erased(&self, from: u32, imp: &Import) -> bool {
+        imp.type_only || (imp.elided && !self.ts.keeps_imports(dirname(self.path(from))))
+    }
+
     /// For a Rust qualifier such as `crate::store` or `super::graph`, the module file it names.
     pub fn rust_module_file(&self, from: u32, path: &str) -> Option<u32> {
         rust::module_file_for_path(self, from, path)

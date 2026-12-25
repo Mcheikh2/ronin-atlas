@@ -347,7 +347,10 @@ pub struct ImportOut {
     pub line: i64,
     pub spec: String,
     pub kind: String,
+    /// Gone at runtime: `import type`, or (with `elided`) used only as a type.
     pub type_only: bool,
+    /// TypeScript drops this import because none of its names is used as a value.
+    pub elided: bool,
     pub reexport: bool,
     pub status: String,
     pub detail: Option<String>,
@@ -480,7 +483,7 @@ pub fn file_detail(store: &Store, id: i64) -> Result<Option<FileDetail>> {
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
 
-    let mut stmt = c.prepare("SELECT line, spec, kind, type_only, reexport, status, detail, targets FROM imports WHERE file_id = ?1 ORDER BY ord")?;
+    let mut stmt = c.prepare("SELECT line, spec, kind, type_only, reexport, status, detail, targets, elided FROM imports WHERE file_id = ?1 ORDER BY ord")?;
     let imports = stmt
         .query_map([id], |r| {
             let targets: Option<String> = r.get(7)?;
@@ -490,6 +493,7 @@ pub fn file_detail(store: &Store, id: i64) -> Result<Option<FileDetail>> {
                 spec: r.get(1)?,
                 kind: r.get(2)?,
                 type_only: r.get(3)?,
+                elided: r.get(8)?,
                 reexport: r.get(4)?,
                 status: r.get(5)?,
                 detail: r.get(6)?,

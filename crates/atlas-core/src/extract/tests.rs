@@ -279,3 +279,36 @@ fn test_files_are_flagged() {
     let g = facts(Lang::Go, "pkg/a_test.go", "package pkg\nfunc TestA(t *testing.T) {}\n");
     assert!(sym(&g, "TestA").has(flags::TEST));
 }
+
+#[test]
+fn typescript_import_elision() {
+    let src = r#"import { A } from "./a";
+import { B } from "./b";
+import C from "./c";
+import { D } from "./d";
+import * as E from "./e";
+import { F } from "./f";
+import { G } from "./g";
+import { H } from "./h";
+import { I } from "./i";
+import { J } from "./j";
+import type { K } from "./k";
+import { L } from "./l";
+import { M } from "./m";
+import "./side-effect";
+export { G };
+export class X extends J implements I {
+  run(b: B): void { A(); const d = make<D>(); const e: E.T = d as H; const o = { M }; }
+}
+type Q = typeof L;
+export const el = <C />;
+"#;
+    let f = facts(Lang::Tsx, "x.tsx", src);
+    let elided: Vec<&str> = f.imports.iter().filter(|i| i.elided).map(|i| i.spec.as_str()).collect();
+    assert_eq!(elided, vec!["./b", "./d", "./e", "./f", "./h", "./i", "./l"]);
+    let k = f.imports.iter().find(|i| i.spec == "./k").unwrap();
+    assert!(k.type_only && !k.elided);
+    // Plain JavaScript has no import elision.
+    let js = facts(Lang::JavaScript, "x.js", "import { F } from \"./f\";\nexport const y = 1;\n");
+    assert!(!js.imports[0].elided);
+}

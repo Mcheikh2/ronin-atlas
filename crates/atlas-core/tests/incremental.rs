@@ -15,22 +15,22 @@ fn set_mtime(path: &std::path::Path, t: SystemTime) {
 #[test]
 fn only_changed_files_are_parsed() {
     let mut ix = index_fixture("ts-app");
-    assert_eq!((ix.report.parsed, ix.report.unchanged), (12, 0));
+    assert_eq!((ix.report.parsed, ix.report.unchanged), (13, 0));
 
     let r = ix.reindex();
-    assert_eq!((r.parsed, r.unchanged, r.rehashed, r.removed), (0, 12, 0, 0));
+    assert_eq!((r.parsed, r.unchanged, r.rehashed, r.removed), (0, 13, 0, 0));
     assert_eq!(r.runtime_cycles, 1);
 
     // Same bytes, new modification time: hashed again, not parsed.
     set_mtime(&ix.repo.join("src/lazy.ts"), SystemTime::now() + Duration::from_secs(5));
     let r = ix.reindex();
-    assert_eq!((r.parsed, r.unchanged, r.rehashed), (0, 11, 1));
+    assert_eq!((r.parsed, r.unchanged, r.rehashed), (0, 12, 1));
 
     // Break the a -> b -> c -> a loop by editing c.ts only.
     let c = ix.repo.join("src/cycle/c.ts");
     std::fs::write(&c, "export function c(): string {\n  return \"c\";\n}\n").unwrap();
     let r = ix.reindex();
-    assert_eq!((r.parsed, r.unchanged), (1, 11));
+    assert_eq!((r.parsed, r.unchanged), (1, 12));
     assert_eq!(r.runtime_cycles, 0);
     let store = ix.store();
     assert!(!edges(&store).contains(&edge("src/cycle/c.ts", "src/cycle/a.ts")));
@@ -41,7 +41,7 @@ fn only_changed_files_are_parsed() {
     std::fs::remove_file(ix.repo.join("src/orphan.ts")).unwrap();
     std::fs::write(ix.repo.join("src/extra.ts"), "import lazy from \"./lazy\";\nexport const n = lazy();\n").unwrap();
     let r = ix.reindex();
-    assert_eq!((r.files, r.parsed, r.removed), (12, 1, 1));
+    assert_eq!((r.files, r.parsed, r.removed), (13, 1, 1));
     let store = ix.store();
     assert!(orphans(&store).iter().all(|p| p != "src/orphan.ts"));
     assert!(edges(&store).contains(&edge("src/extra.ts", "src/lazy.ts")));
@@ -50,7 +50,7 @@ fn only_changed_files_are_parsed() {
     // --full parses everything again.
     let opts = IndexOptions { full: true, ..no_git() };
     let r = index_repository(&ix.repo, &ix.db, &opts).unwrap();
-    assert_eq!((r.parsed, r.unchanged), (12, 0));
+    assert_eq!((r.parsed, r.unchanged), (13, 0));
 }
 
 #[test]

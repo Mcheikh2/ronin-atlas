@@ -1,8 +1,8 @@
-/target
-/ui/node_modules
-/ui/dist
-/bench-repos
-/.atlas
 *.db
-*.db-wal
 *.db-shm
+*.db-wal
+/.atlas
+/bench-repos
+/target
+/ui/dist
+/ui/node_modules

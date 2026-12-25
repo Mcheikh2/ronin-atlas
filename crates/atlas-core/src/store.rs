@@ -12,7 +12,7 @@ use crate::lang::Lang;
 use crate::model::FileFacts;
 
 /// Bumped whenever a table or the meaning of a column changes.
-pub const SCHEMA_VERSION: i32 = 1;
+pub const SCHEMA_VERSION: i32 = 2;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS imports (
   spec TEXT NOT NULL,
   kind TEXT NOT NULL,
   type_only INTEGER NOT NULL,
+  elided INTEGER NOT NULL,
   reexport INTEGER NOT NULL,
   status TEXT NOT NULL,
   detail TEXT,

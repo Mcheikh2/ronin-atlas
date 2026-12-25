@@ -182,6 +182,10 @@ pub struct Import {
     pub wildcard: bool,
     /// Rust: inline modules (`mod a { mod b; }`) enclosing a `mod` declaration.
     pub scope: Vec<String>,
+    /// TypeScript: no binding of this import is used as a value, so the compiler drops it from the
+    /// output (unless `verbatimModuleSyntax` keeps it). Set only for plain `import` statements.
+    #[serde(default)]
+    pub elided: bool,
 }
 
 impl Import {
@@ -194,6 +198,7 @@ impl Import {
             reexport: false,
             level: 0,
             bindings: Vec::new(),
+            elided: false,
             namespace: None,
             wildcard: false,
             scope: Vec::new(),

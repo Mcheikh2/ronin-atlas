@@ -66,6 +66,8 @@ pub struct FileEdge {
 pub struct Linked {
     /// Per file, per import: how it resolved.
     pub resolutions: Vec<Vec<Resolution>>,
+    /// Per file, per import: gone at runtime (see `Layout::erased`).
+    pub erased: Vec<Vec<bool>>,
     pub file_edges: Vec<FileEdge>,
     pub symbol_edges: Vec<SymbolEdge>,
     /// Symbols named by an import binding or a re-export somewhere.
@@ -455,6 +457,8 @@ pub fn link(layout: &Layout, facts: &[&FileFacts]) -> Linked {
         .into_par_iter()
         .map(|i| facts[i].imports.iter().map(|imp| layout.resolve(i as u32, imp)).collect())
         .collect();
+    let erased: Vec<Vec<bool>> =
+        facts.iter().enumerate().map(|(i, f)| f.imports.iter().map(|imp| layout.erased(i as u32, imp)).collect()).collect();
     let linker = Linker::new(layout, facts, &resolutions);
 
     struct PerFile {
@@ -510,7 +514,7 @@ pub fn link(layout: &Layout, facts: &[&FileFacts]) -> Linked {
             for t in chosen.into_iter().filter(|&t| t != file) {
                 let e = file_edges.entry((file, t)).or_insert(FileEdge { src: file, dst: t, imports: 0, type_only: true, calls: 0 });
                 e.imports += 1;
-                e.type_only &= imp.type_only;
+                e.type_only &= erased[file as usize][k];
             }
         }
     }
@@ -531,5 +535,5 @@ pub fn link(layout: &Layout, facts: &[&FileFacts]) -> Linked {
     let mut file_edges: Vec<FileEdge> = file_edges.into_values().collect();
     file_edges.sort_by_key(|e| (e.src, e.dst));
 
-    Linked { resolutions, file_edges, symbol_edges, imported }
+    Linked { resolutions, erased, file_edges, symbol_edges, imported }
 }

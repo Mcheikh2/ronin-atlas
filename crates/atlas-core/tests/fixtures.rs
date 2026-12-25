@@ -10,8 +10,8 @@ use common::*;
 fn typescript_fixture() {
     let ix = index_fixture("ts-app");
     let r = &ix.report;
-    assert_eq!(r.files, 12);
-    assert_eq!(r.parsed, 12);
+    assert_eq!(r.files, 13);
+    assert_eq!(r.parsed, 13);
     let store = ix.store();
 
     assert_eq!(
@@ -30,13 +30,22 @@ fn typescript_fixture() {
             edge("src/cycle/c.ts", "src/cycle/a.ts"),
             edge("src/types/model.ts", "src/types/format.ts"),
             type_edge("src/types/format.ts", "src/types/model.ts"),
+            // Plain imports whose names are used only as types: TypeScript drops them.
+            type_edge("src/types/model.ts", "src/types/schema.ts"),
+            type_edge("src/types/schema.ts", "src/types/model.ts"),
         ])
     );
-    // The model/format loop exists only through `import type`, so it is not a runtime cycle.
+    // The model/format/schema loop exists only through type uses, so it is not a runtime cycle.
     assert_eq!(
         cycles(&store),
-        set(&[cycle(true, &["src/cycle/a.ts", "src/cycle/b.ts", "src/cycle/c.ts"]), cycle(false, &["src/types/format.ts", "src/types/model.ts"])])
+        set(&[
+            cycle(true, &["src/cycle/a.ts", "src/cycle/b.ts", "src/cycle/c.ts"]),
+            cycle(false, &["src/types/format.ts", "src/types/model.ts", "src/types/schema.ts"])
+        ])
     );
+    let model = query::file_detail(&store, id_of(&store, "src/types/model.ts")).unwrap().unwrap();
+    let flags: Vec<(&str, bool, bool)> = model.imports.iter().map(|i| (i.spec.as_str(), i.type_only, i.elided)).collect();
+    assert_eq!(flags, vec![("./format", false, false), ("./schema", true, true)]);
     assert_eq!((r.runtime_cycles, r.cycles_with_type_imports), (1, 1));
     let sample: Vec<String> = query::cycles(&store, false).unwrap()[0].sample.iter().map(|f| f.path.clone()).collect();
     assert_eq!(sample.len(), 3);
@@ -93,7 +102,7 @@ fn typescript_impact() {
     let runtime: Vec<String> = query::impact(&store, ImpactTarget::File(model), false).unwrap().unwrap().affected.into_iter().map(|a| a.file.path).collect();
     let with_types: Vec<String> = query::impact(&store, ImpactTarget::File(model), true).unwrap().unwrap().affected.into_iter().map(|a| a.file.path).collect();
     assert_eq!(runtime, vec!["src/main.ts"]);
-    assert_eq!(with_types, vec!["src/main.ts", "src/types/format.ts"]);
+    assert_eq!(with_types, vec!["src/main.ts", "src/types/format.ts", "src/types/schema.ts"]);
 
     // Symbol impact follows resolved calls: formatUser <- describe <- start <- main.ts module code.
     let format = id_of(&store, "src/types/format.ts");
@@ -209,7 +218,7 @@ fn overview_hotspots_search() {
     let ix = index_fixture("ts-app");
     let store = ix.store();
     let o = query::overview(&store).unwrap();
-    assert_eq!((o.files, o.runtime_cycles, o.files_in_runtime_cycles, o.cycles_with_type_imports, o.orphans), (12, 1, 3, 1, 1));
+    assert_eq!((o.files, o.runtime_cycles, o.files_in_runtime_cycles, o.cycles_with_type_imports, o.orphans), (13, 1, 3, 1, 1));
     assert_eq!((o.dead_candidates, o.dead_high), (3, 1));
     assert_eq!((o.imports.unresolved, o.imports.external, o.imports.asset), (1, 1, 1));
     assert!(o.git.is_none());
