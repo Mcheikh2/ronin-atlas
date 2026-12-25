@@ -2,6 +2,10 @@
 // and drives the real page in the installed Google Chrome through playwright-core (no browser is
 // downloaded). Checks every plate, keyboard search, error recovery, labelled controls and the colour
 // contrast of the palette. Run from ui/: `npm run e2e` (after `npm run build` and a cargo build).
+//
+// ATLAS_BIN=<path>       test that binary instead of target/release or target/debug.
+// ATLAS_E2E_UI=embedded  serve the UI built into the binary (a release check) instead of ui/dist;
+//                        the test then also checks that the binary embeds the bundle in ui/dist.
 
 import { chromium } from "playwright-core";
 import { spawn, spawnSync } from "node:child_process";
@@ -37,10 +41,14 @@ if (!chrome) {
   console.error("Google Chrome not found: set CHROME_PATH");
   process.exit(1);
 }
-if (!fs.existsSync(path.join(root, "ui/dist/index.html"))) {
+const embeddedUi = process.env.ATLAS_E2E_UI === "embedded";
+const distIndex = path.join(root, "ui/dist/index.html");
+if (!embeddedUi && !fs.existsSync(distIndex)) {
   console.error("ui/dist is missing: run `npm run build` in ui/ first");
   process.exit(1);
 }
+const version = spawnSync(bin, ["--version"], { encoding: "utf8" }).stdout?.trim();
+console.log(`binary: ${bin} (${version || "no --version output"}); UI: ${embeddedUi ? "embedded in the binary" : "ui/dist"}`);
 
 // ---- contrast of the palette (WCAG 2.x relative luminance) ----------------------------------------
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
@@ -52,15 +60,25 @@ const ratio = (a, b) => {
   const [x, y] = [lum(hex(a)), lum(hex(b))].sort((p, q) => q - p);
   return (x + 0.05) / (y + 0.05);
 };
-const PAPER = ["#f2ecdf", "#ebe3d2", "#e1d7c2"];
-for (const [name, color, min] of [
-  ["ink", "#1c1a16", 4.5],
-  ["ink-2 (secondary text)", "#474137", 4.5],
-  ["ink-3 (faint text)", "#625a4c", 4.5],
-  ["oxide (cycles, hotspots)", "#a2381f", 4.5],
+// The colours are read from the :root block of the stylesheet, so the check follows any change to
+// the palette (it used to compare copies of the hex values).
+const rootBlock = fs.readFileSync(path.join(root, "ui/src/style.css"), "utf8").match(/:root\s*\{([^}]*)\}/)?.[1] ?? "";
+const cssColor = (name) => rootBlock.match(new RegExp(`(?:^|[;\\s])${name}\\s*:\\s*(#[0-9a-fA-F]{6})\\s*;`))?.[1];
+const PAPER = ["--paper", "--paper-2", "--paper-3"].map((v) => [v, cssColor(v)]);
+for (const [name, label, min] of [
+  ["--ink", "ink", 4.5],
+  ["--ink-2", "ink-2 (secondary text)", 4.5],
+  ["--ink-3", "ink-3 (faint text)", 4.5],
+  ["--oxide", "oxide (cycles, hotspots)", 4.5],
 ]) {
-  const worst = Math.min(...PAPER.map((p) => ratio(color, p)));
-  check(`contrast of ${name} on every paper tone >= ${min}:1`, worst >= min, `${worst.toFixed(2)}:1`);
+  const color = cssColor(name);
+  const missing = [[name, color], ...PAPER].filter(([, c]) => !c).map(([v]) => v);
+  if (missing.length) {
+    check(`contrast of ${label} on every paper tone >= ${min}:1`, false, `${missing.join(", ")} not found as #rrggbb in the :root block of ui/src/style.css`);
+    continue;
+  }
+  const worst = Math.min(...PAPER.map(([, p]) => ratio(color, p)));
+  check(`contrast of ${label} (${color}) on every paper tone >= ${min}:1`, worst >= min, `${worst.toFixed(2)}:1`);
 }
 
 // ---- index the fixture and start the server ----------------------------------------------------------
@@ -73,7 +91,8 @@ const db = path.join(tmp, "atlas.db");
 const ix = spawnSync(bin, ["index", repo, "--db", db, "--no-git"], { encoding: "utf8" });
 check("atlas index of the fixture exits 0", ix.status === 0, ix.status === 0 ? "" : ix.stderr);
 
-const server = spawn(bin, ["serve", repo, "--db", db, "--port", String(PORT), "--ui-dir", path.join(root, "ui/dist")], { stdio: ["ignore", "pipe", "pipe"] });
+const uiArgs = embeddedUi ? [] : ["--ui-dir", path.join(root, "ui/dist")];
+const server = spawn(bin, ["serve", repo, "--db", db, "--port", String(PORT), ...uiArgs], { stdio: ["ignore", "pipe", "pipe"] });
 let serverLog = "";
 server.stdout.on("data", (d) => (serverLog += d));
 server.stderr.on("data", (d) => (serverLog += d));
@@ -96,6 +115,12 @@ let browser;
 try {
   const ms = await waitForServer();
   check("server answers /api/health", true, `${ms} ms after spawn`);
+  if (embeddedUi && fs.existsSync(distIndex)) {
+    // index.html names the hashed bundle, so equal pages mean the binary carries this build of the UI.
+    const served = await (await fetch(`${BASE}/`)).text();
+    const bundle = (html) => html.match(/assets\/index-[\w-]+\.js/)?.[0] ?? "no bundle named";
+    check("the binary embeds the UI built in ui/dist", served === fs.readFileSync(distIndex, "utf8"), `served ${bundle(served)}, ui/dist has ${bundle(fs.readFileSync(distIndex, "utf8"))}`);
+  }
 
   browser = await chromium.launch({ executablePath: chrome, headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -104,6 +129,24 @@ try {
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(`console: ${m.text()}`);
   });
+
+  // SVG labels must draw at the size the chart code gives them (its label placement assumes it);
+  // a CSS class such as .mono must not override it.
+  const labelSizes = (where) =>
+    page.evaluate((w) => {
+      const wrong = [];
+      const all = [...document.querySelectorAll("svg text[font-size], svg tspan[font-size]")];
+      for (const el of all) {
+        const asked = parseFloat(el.getAttribute("font-size"));
+        const drawn = parseFloat(getComputedStyle(el).fontSize);
+        if (Math.abs(asked - drawn) > 0.01) wrong.push(`"${el.textContent.slice(0, 20)}" ${drawn}px, asked ${asked}`);
+      }
+      return { where: w, count: all.length, wrong };
+    }, where);
+  const checkLabelSizes = async (where) => {
+    const r = await labelSizes(where);
+    check(`${r.where}: ${r.count} SVG labels draw at the size the code gives them`, r.count > 0 && r.wrong.length === 0, r.wrong.slice(0, 3).join("; ") + (r.wrong.length > 3 ? ` and ${r.wrong.length - 3} more` : ""));
+  };
 
   const plate = async (hash, title) => {
     await page.goto(`${BASE}/${hash}`);
@@ -138,6 +181,8 @@ try {
   await page.waitForFunction(() => document.querySelector(".path-title")?.textContent?.includes("src/app.tsx"), null, { timeout: 10000 });
   const lazyRow = await page.locator("ul.list li", { hasText: "lazy.ts" }).first().innerText();
   check("import() inside a function is tagged deferred", lazyRow.includes("deferred"), lazyRow.replace(/\s+/g, " "));
+  await page.waitForSelector("svg.chart text", { timeout: 10000 });
+  await checkLabelSizes("file survey (call graph)");
 
   // II. Network (WebGL through sigma.js)
   await plate("#/network", "Import network");
@@ -154,6 +199,7 @@ try {
   await plate("#/hotspots", "Hotspots");
   check("hotspots explain that there is no history", (await page.locator(".lede").innerText()).includes("no git history"));
   check("hotspots draw one dot per source file", (await page.locator(".neatline circle").count()) >= 10);
+  await checkLabelSizes("hotspots");
 
   // V. Evolution without history.
   await plate("#/evolution", "Evolution");
@@ -170,6 +216,7 @@ try {
   const lede = await page.locator(".lede").innerText();
   check("impact of the widest-reaching file", /can reach \d+ files?/.test(lede), `${targetName.replace(/\s+/g, "")}: ${lede}`);
   check("impact draws range rings", (await page.locator(".impact circle").count()) > 3);
+  await checkLabelSizes("impact");
   await page.locator("label.toggle input[type=checkbox]").check();
   await page.waitForFunction(() => location.hash.includes("types=1"), null, { timeout: 5000 });
   check("type-only toggle reloads the impact with types=1", true);

@@ -44,6 +44,11 @@ export function s<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<st
     if (v == null) continue;
     el.setAttribute(k, String(v));
   }
+  // A font-size attribute is only a presentation hint: any CSS rule that sets font-size beats it,
+  // and .mono's 0.86em drew chart labels at about 12.9 units where the code, and its label
+  // placement, asked for 10.5 to 12.5. The same size as an inline style wins over class rules.
+  const size = attrs["font-size"];
+  if (size != null && !el.style.fontSize) el.style.fontSize = typeof size === "number" ? `${size}px` : size;
   for (const c of children) {
     if (c == null || c === false) continue;
     el.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
