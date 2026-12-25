@@ -11,8 +11,10 @@ use std::time::{Duration, Instant};
 const SERVE_PORT: u16 = 47121;
 const TAKEN_PORT: u16 = 47122;
 
+/// The binary under test: the one cargo built for this run, or `ATLAS_BIN` (a release check of a
+/// packaged binary: `ATLAS_BIN=path/to/atlas.exe cargo test -p atlas-cli --tests`).
 fn atlas() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_atlas"))
+    Command::new(std::env::var_os("ATLAS_BIN").unwrap_or_else(|| env!("CARGO_BIN_EXE_atlas").into()))
 }
 
 fn fixture(name: &str) -> PathBuf {
