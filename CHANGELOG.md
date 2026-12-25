@@ -3,12 +3,43 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.1] - 2026-12-25
 
-Fixes from the independent review of 2026-12-25 (see VERIFICATION.md).
+Fixes from the independent review of 2026-12-25 and from the wave-2 fixes that followed it (see
+VERIFICATION.md), and the first release archive.
+
+### Added
+
+- `scripts/release.mjs` builds `atlas-<version>-windows-x64.zip` (the binary, LICENSE,
+  THIRD_PARTY_NOTICES.md and a short README from `packaging/README.md`) from a commit: it exports
+  the commit, builds the UI and the binary with the build machine's paths mapped out of it, checks
+  them, writes `SHA256SUMS.txt` and `BUILD.txt`, and with `--test` runs the CLI and browser tests
+  against the extracted binary.
+- Program-level regression tests (`crates/atlas-cli/tests/regressions.rs`), one for each defect fixed
+  since 0.1.0. They and the end-to-end tests take `ATLAS_BIN=<path>` to test any build of `atlas`;
+  the browser test also takes `ATLAS_E2E_UI=embedded` to test the UI built into the binary.
+- THIRD_PARTY_NOTICES.md quotes the licence texts of everything built into the binary (MIT,
+  Apache-2.0, BSD-3-Clause, ISC, Zlib, BSL-1.0, Unicode-3.0, the two OFL font licences) and says
+  which crates are linked into it; `node scripts/third-party.mjs --check` says whether it is current.
+
+### Changed
+
+- `rust-version` is 1.90, not 1.85: tree-sitter 0.27.3 declares 1.90, so older compilers could never
+  build the locked dependencies.
+- The browser test reads the palette from `ui/src/style.css` instead of copies of its hex values, and
+  checks the drawn size of every SVG label (36 checks).
 
 ### Fixed
 
+- `atlas index`, `atlas query` and `atlas serve` no longer leave `atlas.db-wal` and `atlas.db-shm`
+  next to the index: the writer leaves the index in rollback-journal mode when it closes.
+- A failed `atlas index`, such as one with a bad `--exclude` pattern, no longer leaves an empty index
+  at the `--db` path or creates `<repo>/.atlas/`: the options are checked first.
+- Search text containing a NUL character (`/api/search?q=%00`) matched every file and symbol; it now
+  matches nothing.
+- Hotspots, impact and evolution charts: labels drew at about 12.9 units where their placement
+  assumed 10.5 to 12.5, because the `.mono` class overrode the SVG `font-size` attribute. Every SVG
+  label now gets its size as an inline style.
 - `atlas index --db <file>` no longer drops the tables of an SQLite database that another program
   wrote. Before, a mistyped `--db` pointing at, say, an app's `app.db` lost that app's `files` and
   `meta` tables while the command exited 0. The index now carries an `application_id`, and a

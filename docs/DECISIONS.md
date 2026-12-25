@@ -134,10 +134,10 @@ could still reach. On excalidraw the exemptions for ambient declarations, object
 | | sigma.js 3.0.3 + graphology 0.26 | cytoscape.js |
 |---|---|---|
 | Renderer | WebGL (nodes, edges); labels on a 2D canvas with a collision grid | Canvas 2D by default; a WebGL renderer exists but is marked experimental |
-| Scale | Public 2026 benchmarks in three unrelated projects (DevGraph PR #58, Axignal PR #3, IQVO PR #19, see the research notes) report sigma interactive at thousands to tens of thousands of nodes, and cytoscape's default renderer repainting in seconds past about 10k nodes | Same sources; none measured cytoscape's WebGL renderer |
+| Scale | Measurements published by other projects in 2026 (sources below) report sigma interactive at thousands to tens of thousands of nodes with a GPU, and cytoscape's default renderer repainting in seconds past about 10k nodes. Without a GPU one of them found sigma slower to pan | Same sources; none measured cytoscape's WebGL renderer |
 | Layout | graphology-layout-forceatlas2 (Barnes-Hut above 400 nodes) | Many built-in layouts, which is cytoscape's real strength |
 | Styling | Node and edge reducers: per-frame colour and size, which is how hover, focus and cycle highlighting are done | CSS-like stylesheets, richer but heavier |
-| Bundle | The whole UI is 257 KB of JavaScript (71 KB gzip), sigma and graphology included | not measured |
+| Bundle | The whole UI is 258 KB of JavaScript (72 KB gzip), sigma and graphology included | not measured |
 
 Chosen: sigma 3 + graphology, because the graphs Atlas draws (a whole repository's file graph: 856
 files and 4,399 links on excalidraw, 2,986 and 9,129 on Django) are the size where WebGL matters, and
@@ -145,6 +145,25 @@ the styling Atlas needs is simple. **Not measured here:** a side-by-side cytosca
 argument rests on the published comparisons. **Why 3.0.3 and not sigma 4.1.4:** sigma 4 replaced the
 settings and reducer API with styles and primitives; the reducers documented for v3 do exactly what
 the plates need, and v3 is still maintained. Revisit when v4's documentation settles.
+
+Sources, each opened on 2026-12-25 (their figures are theirs, not measured here):
+
+- [DevGraph PR #58](https://github.com/HaydenSchmidtDOC/DevGraph/pull/58) (merged 2026-11-10):
+  "Sigma (WebGL) + graphology stay at 70-90 fps pan/zoom up to 57k nodes", where "the Cytoscape
+  canvas renderer takes seconds per repaint past 10k nodes".
+- [IQVO PR #19](https://github.com/IQVO/iqvo-assets-control/pull/19) (merged 2026-11-29): moved a
+  graph of 1,593 nodes and 4,521 relationships from cytoscape to sigma v3, which draws it "in one
+  WebGL pass"; its V8 profile of the cytoscape version showed 1.5 s in `cy.elements().boundingBox()`,
+  reached from `addEdges` through `fitBelow`.
+- Axignal PR #3 (github.com/RafaLopezCode/Axignal/pull/3), cited in the first version of this
+  section from search results, could not be opened (HTTP 404), so it is no longer relied on.
+- Against: [microsoft/simplechat PR #2349](https://github.com/microsoft/simplechat/pull/2349)
+  (merged 2026-12-22 into a feature branch) measured 6,000 nodes with cytoscape 3.35.1 and sigma
+  4.1.1. With a GPU, sigma drew first in 0.4 s against 3.8 s and panned at 17 ms per frame against
+  23 ms. Without a GPU, sigma still drew first sooner (1.3 s against 3.8 s) but panned at 319 ms per
+  frame against 22 ms; the PR notes that "Cytoscape.js needs no WebGL, so it stays usable on virtual
+  desktops".
+  Atlas's plates have not been timed on a machine without a GPU; README lists this as a limitation.
 
 The architecture map, hotspots, evolution and impact plates are not node-link graphs, so they are
 drawn without a graph library: the map is a canvas of `d3-hierarchy` circle packing (folders as
@@ -218,3 +237,53 @@ These were made by the reviewer, not the original builder; VERIFICATION.md has t
   `font-size` attribute of every SVG label that uses it) was left alone elsewhere, because changing it
   would resize the labels of every chart and invalidate the published screenshots; it is listed in
   VERIFICATION.md.
+
+## 18. Decisions made in the wave-2 fixes (2026-12-25)
+
+- **The rebuilt archive is 0.1.1.** The fixes since 0.1.0 change what the program does (a foreign
+  `--db` is refused, an unreadable file is a failure), so the rebuilt binary does not reuse the
+  version of the build that had the defects. The 0.1.0 executable was removed from
+  `../../builds/ronin-atlas/` rather than kept beside the fixed one.
+- **The index is left in rollback-journal mode.** The writer still works in WAL mode; when it closes
+  it runs `PRAGMA journal_mode = DELETE`, without waiting for a lock, and the next writer switches to
+  WAL again. In WAL mode every read-only connection (the report at the end of `atlas index`,
+  `atlas query`, `atlas serve`) created `-wal` and `-shm` files that it could not remove. If another
+  connection has the index open when the writer closes, the switch is skipped and the files stay,
+  which is harmless. Opening readers with `immutable=1` was rejected: they would not see a
+  concurrent `atlas index`.
+- **Options are checked before anything is created.** `index::run` builds the `--exclude` overrides
+  (`discover::check_options`, the same code the walk uses) before it opens the store, so a usage
+  error leaves no empty index and no `<repo>/.atlas/` behind.
+- **Search text containing a NUL matches nothing.** No path or name contains one, and SQLite's `LIKE`
+  stops reading its pattern at the NUL, so `%\0%` matched everything. An empty answer keeps the
+  behaviour of any other text that matches nothing; a 400 would have been the only refusal the search
+  endpoint makes for content.
+- **SVG labels get their size inline.** `s()` in `ui/src/dom.ts` copies a `font-size` attribute into
+  the element's inline style, which beats class rules such as `.mono`. The hotspots, impact and
+  evolution charts now draw their labels at the size their placement code assumes (11 units
+  instead of about 12.9 on the hotspots chart), and the screenshots that show them were captured again. This replaces the narrower
+  call-graph fix of section 17.
+- **The browser test reads the palette from `ui/src/style.css`** instead of copies of its hex values,
+  and checks that every SVG label with a `font-size` attribute draws at that size.
+- **A release is built from a commit.** `scripts/release.mjs` refuses a dirty working tree, exports
+  HEAD with `git archive`, builds the UI and the binary in that copy, and maps the Cargo home and the
+  copy to `/cargo` and `/atlas` with `--remap-path-prefix`. The 0.1.0 executable carried the builder's
+  Cargo registry path, user name included, 369 times (panic locations of dependencies). The script
+  then checks `--version`, scans the binary for the home folder, the Cargo home and the repository
+  path, writes the zip with every entry stamped with the commit time, extracts it again with the
+  system's tool and compares the bytes. The zip is written by the script itself (Node's deflate and
+  CRC-32) because PowerShell's `Compress-Archive` stamps the current time.
+- **The archive holds a short README**, made from `packaging/README.md`, not the repository README,
+  whose images and links point into the repository.
+- **Licence texts for what is in the binary.** THIRD_PARTY_NOTICES.md quotes the texts for the crates
+  linked into `atlas` on Windows, Linux or macOS (normal dependencies from `atlas-cli`, proc-macro
+  crates included, so the notices err on the side of too many), the bundled npm packages, the fonts,
+  the Rust standard library (summarised: its 1.5 MB notice ships with every toolchain) and SQLite.
+  Where a crate offers a choice, the first of MIT, Apache-2.0, BSD-3-Clause, ISC, Zlib, BSL-1.0 and
+  Unicode-3.0 that it offers is used. MIT texts that are the same word for word are given once, with
+  each package's own copyright line. `tree-sitter-typescript` 0.23.2 ships no licence file; its
+  manifest says MIT, so the MIT text applies with the authors its manifest names.
+- **`rust-version` is 1.90.** It said 1.85, but tree-sitter 0.27.3 and tree-sitter-language 0.1.9
+  declare 1.90 (rusqlite 0.44 declares 1.89), so 1.85 to 1.89 could never build the locked tree. Only
+  Rust 1.100.1 has been used. The release script stops if a locked dependency declares a newer
+  minimum than Cargo.toml.

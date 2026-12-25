@@ -103,7 +103,8 @@ pub(super) fn resolve(layout: &Layout, from: u32, imp: &Import) -> Resolution {
                 _ => {}
             }
         }
-        // Nested rather than a let chain: the crate's MSRV (1.85) predates let chains.
+        // Nested rather than a let chain: written when the declared minimum Rust was 1.85, before let
+        // chains (1.88).
         if let Some(m) = module {
             if imp.bindings.is_empty() || files.is_empty() {
                 add(m, &mut files);

@@ -6,7 +6,7 @@ a false dead-code candidate.
 
 ## Set up
 
-You need Rust 1.85 or newer (edition 2024; developed with 1.100.1), Node.js 20.19 or 22.12 or newer
+You need Rust 1.90 or newer (edition 2024; developed with 1.100.1), Node.js 20.19 or 22.12 or newer
 (what Vite 8 requires; developed with 24.21) and git. On Windows the MSVC toolchain compiles the tree-sitter grammars and SQLite; elsewhere a C
 compiler (`cc`) is needed.
 
@@ -40,6 +40,14 @@ argument parsing and printing in `crates/atlas-cli`, one module per plate in `ui
 - Every invalid input must produce an error message, not a panic; the CLI/API test has examples.
 - Run `cargo test --workspace` and, for UI changes, `npm run build && npm run e2e` before sending.
 - Do not commit benchmark repositories: `bench-repos/` is ignored.
+- After changing a dependency, run `node scripts/third-party.mjs` and commit THIRD_PARTY_NOTICES.md;
+  `node scripts/third-party.mjs --check` (which the release script runs) fails while it is out of date.
+
+## Releases
+
+`node scripts/release.mjs --out <dir> --test` builds the archive from the current commit and tests
+the extracted binary; README.md says what it checks. Bump the version in `Cargo.toml` and
+`ui/package.json` and move CHANGELOG's notes under the new version first.
 
 ## Style
 

@@ -3,10 +3,10 @@ resolver = "3"
 members = ["crates/atlas-core", "crates/atlas-server", "crates/atlas-cli"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "Apache-2.0"
-rust-version = "1.85"
+rust-version = "1.90"
 
 [workspace.dependencies]
 anyhow = "1"
@@ -28,6 +28,12 @@ axum = { version = "0.8", default-features = false, features = ["http1", "json",
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
 rust-embed = { version = "8", features = ["mime-guess"] }
 clap = { version = "4", features = ["derive"] }
+
+[workspace.lints.clippy]
+# The code was written for a declared minimum of Rust 1.85, before let chains (1.88). Since the
+# minimum became 1.90 (what the locked dependencies need), clippy asks to merge each nested `if let`
+# into a let chain. That is style only, and 0.1.1 is a fix release, so the nesting stays.
+collapsible_if = "allow"
 
 [profile.release]
 lto = "thin"

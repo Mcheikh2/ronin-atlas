@@ -13,7 +13,7 @@ survey of every file. `atlas query` gives the same answers as JSON for scripts a
 It is one local binary. It reads your files and runs `git log`; it does not send anything anywhere,
 and the server listens on 127.0.0.1 unless you tell it otherwise.
 
-**Status: alpha, version 0.1.0.** Built, tested and measured on Windows 11 only. Not published to any
+**Status: alpha, version 0.1.1.** Built, tested and measured on Windows 11 only. Not published to any
 package registry. See [Limitations](#limitations).
 
 ## Why
@@ -87,7 +87,20 @@ More captures: [import network](docs/screenshots/network.png),
 
 ## Install
 
-There are no pre-built binaries yet. Build from source:
+Nothing is published. A Windows x64 archive, `atlas-0.1.1-windows-x64.zip` (`atlas.exe`, `LICENSE`,
+`THIRD_PARTY_NOTICES.md` and a short README), is made from a commit with:
+
+```sh
+node scripts/release.mjs --out <dir> --test
+```
+
+It refuses a working tree with uncommitted changes, exports the commit with `git archive`, builds the
+UI and the binary in that copy (with the build machine's paths mapped out of the binary), checks
+them, writes the zip with `SHA256SUMS.txt` and `BUILD.txt`, extracts it again to compare every file,
+and with `--test` runs the CLI tests and the browser test against the extracted `atlas.exe`. It has
+only been run on Windows.
+
+Or build from source:
 
 ```sh
 cd ui && npm ci && npm run build && cd ..   # the map UI, embedded into the binary
@@ -103,7 +116,7 @@ to build the UI.
 | To | You need |
 |---|---|
 | run `atlas` | `git` on `PATH` for history (or use `--no-git`). On Windows the binary also needs the Visual C++ runtime (`vcruntime140.dll`, from the Microsoft Visual C++ Redistributable), which most Windows machines already have |
-| build it | Rust 1.85 or newer (edition 2024; developed with 1.100.1) and a C compiler for the tree-sitter grammars and SQLite (MSVC Build Tools on Windows, `cc` elsewhere) |
+| build it | Rust 1.90 or newer (the highest minimum among the locked dependencies, tree-sitter 0.27.3; only 1.100.1 has been used) and a C compiler for the tree-sitter grammars and SQLite (MSVC Build Tools on Windows, `cc` elsewhere) |
 | build the UI | Node.js 20.19 or 22.12 or newer (what Vite 8 needs; developed with 24.21) |
 | run the browser test | Google Chrome or Chromium installed (set `CHROME_PATH` if it is not found); no browser is downloaded |
 
@@ -214,11 +227,16 @@ These are the tool's output, not verified findings. An independent re-run on the
 ## Tests
 
 ```sh
-cargo test --workspace     # 57 tests: unit, fixture repositories with exact answers, git history,
-                           # incremental indexing, CLI and HTTP end to end
-cd ui && npm run e2e       # 33 checks in headless Chrome: every plate, keyboard search, error
-                           # recovery, labelled controls, focus outline, colour contrast
+cargo test --workspace     # 66 tests: unit, fixture repositories with exact answers, git history,
+                           # incremental indexing, CLI and HTTP end to end, and a regression test
+                           # for each defect fixed since 0.1.0
+cd ui && npm run e2e       # 36 checks in headless Chrome: every plate, keyboard search, error
+                           # recovery, labelled controls, focus outline, colour contrast, label sizes
 ```
+
+The program-level tests (`crates/atlas-cli/tests/`) and the browser test take `ATLAS_BIN=<path>` to
+test another build of `atlas`, such as an extracted release; `ATLAS_E2E_UI=embedded` makes the
+browser test use the UI built into the binary. `scripts/release.mjs --test` runs both that way.
 
 Both passed on 2026-12-25; the full output is in [tests/last-run.txt](tests/last-run.txt). The
 fixture repositories under `tests/fixtures/` (TypeScript, Python, Rust, Go) were written to produce
@@ -250,6 +268,10 @@ Accessibility checks, and what was not checked, are in [docs/ACCESSIBILITY.md](d
   commits touching more than 30 files.
 - **Size.** The largest repository tried has 2,986 files and 540,000 lines. The browser draws every
   file; rendering speed (frame times, layout time) was not measured.
+- **WebGL.** The import network and cycle graphs are drawn with WebGL (sigma.js). Without a GPU (some
+  virtual desktops and remote sessions) the browser renders WebGL in software; one public measurement
+  at 6,000 nodes found sigma panning at 319 ms per frame that way (see
+  [docs/DECISIONS.md](docs/DECISIONS.md), section 10). Atlas has not been tried without a GPU.
 - **Accessibility.** No screen reader has been tried. Nodes inside the WebGL graphs cannot be reached
   with the keyboard; the lists beside them can.
 - **Platforms.** Windows 11 only; see [Platforms](#platforms).
