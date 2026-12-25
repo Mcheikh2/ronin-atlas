@@ -916,27 +916,29 @@ pub fn impact(store: &Store, target: ImpactTarget, include_type_imports: bool) -
                     callers.entry(dst).or_default().push(src);
                 }
             }
-            let mut seen: HashMap<(i64, i64), u32> = HashMap::from([((file_id, ord), 0)]);
+            // Breadth first, so the first time a symbol is reached is along a shortest chain; `via`
+            // keeps the callee it was reached from.
+            let mut seen: HashMap<(i64, i64), (u32, Option<(i64, i64)>)> = HashMap::from([((file_id, ord), (0, None))]);
+            let mut order = vec![(file_id, ord)];
             let mut q = VecDeque::from([(file_id, ord)]);
             while let Some(v) = q.pop_front() {
-                let d = seen[&v];
+                let d = seen[&v].0;
                 for &w in callers.get(&v).into_iter().flatten() {
                     if let std::collections::hash_map::Entry::Vacant(e) = seen.entry(w) {
-                        e.insert(d + 1);
+                        e.insert((d + 1, Some(v)));
+                        order.push(w);
                         q.push_back(w);
                     }
                 }
             }
             let mut name_stmt = c.prepare("SELECT name FROM symbols WHERE file_id = ?1 AND ord = ?2")?;
             let mut files: HashMap<i64, (u32, Option<i64>)> = HashMap::from([(file_id, (0, None))]);
-            for (&(f, o), &d) in &seen {
-                if (f, o) == (file_id, ord) {
-                    continue;
-                }
+            for &(f, o) in order.iter().skip(1) {
+                let (d, via) = seen[&(f, o)];
                 let name = if o < 0 { "(module code)".to_string() } else { name_stmt.query_row(params![f, o], |r| r.get(0)).optional()?.unwrap_or_default() };
                 affected_symbols.push(AffectedSymbol { file: FileRef { id: f, path: paths.get(&f).cloned().unwrap_or_default() }, ord: o, name, distance: d });
-                let entry = files.entry(f).or_insert((d, None));
-                entry.0 = entry.0.min(d);
+                // Files are visited in distance order, so the first entry for a file is its nearest.
+                files.entry(f).or_insert((d, via.map(|v| v.0).filter(|&vf| vf != f)));
             }
             affected_symbols.sort_by(|a, b| a.distance.cmp(&b.distance).then(a.file.path.cmp(&b.file.path)).then(a.name.cmp(&b.name)));
             files
