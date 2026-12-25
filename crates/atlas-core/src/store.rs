@@ -15,6 +15,11 @@ use crate::model::FileFacts;
 /// it records (the stored facts of unchanged files are reused, so they must come from the same rules).
 pub const SCHEMA_VERSION: i32 = 5;
 
+/// `PRAGMA application_id` of every index Atlas writes ("ATLS"). `Store::open` rebuilds an index of
+/// another schema version by dropping its tables, so it must never do that to a database that some
+/// other program wrote and that a user passed as `--db` by mistake.
+pub const APPLICATION_ID: i32 = 0x4154_4C53;
+
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS files (
@@ -180,6 +185,10 @@ pub enum StoreError {
     Version(String, i32, i32),
     #[error("could not create {0}: {1}")]
     Io(String, std::io::Error),
+    #[error(
+        "{0} is an SQLite database that Ronin Atlas did not write, so it was left untouched; pass another --db (or delete the file if it is an unfinished index)"
+    )]
+    Foreign(String),
 }
 
 /// What the index remembers about a file between runs.
@@ -210,6 +219,10 @@ impl Store {
             std::fs::create_dir_all(dir).map_err(|e| StoreError::Io(dir.display().to_string(), e))?;
         }
         let conn = Connection::open(path)?;
+        // Checked before anything is written, the journal mode included.
+        if !is_atlas_or_empty(&conn)? {
+            return Err(StoreError::Foreign(path.display().to_string()));
+        }
         conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;")?;
         let version: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version != SCHEMA_VERSION {
@@ -218,7 +231,9 @@ impl Store {
             }
         }
         conn.execute_batch(SCHEMA)?;
-        conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
+        conn.execute_batch(&format!(
+            "PRAGMA user_version = {SCHEMA_VERSION}; PRAGMA application_id = {APPLICATION_ID};"
+        ))?;
         Ok(Store { conn })
     }
 
@@ -282,6 +297,24 @@ impl Store {
             })
             .collect()
     }
+}
+
+/// True for a new or empty database and for an index that Atlas wrote: one with Atlas's application
+/// id, or (indexes written before the id was set) a `meta` table that records an Atlas version.
+fn is_atlas_or_empty(conn: &Connection) -> Result<bool, StoreError> {
+    let objects: i64 = conn.query_row("SELECT COUNT(*) FROM sqlite_master", [], |r| r.get(0))?;
+    if objects == 0 {
+        return Ok(true);
+    }
+    let app: i32 = conn.query_row("PRAGMA application_id", [], |r| r.get(0))?;
+    if app != 0 {
+        return Ok(app == APPLICATION_ID);
+    }
+    // Another program's `meta` table may have other columns: a failing query means "not ours".
+    let marked = conn
+        .query_row("SELECT 1 FROM meta WHERE key IN ('atlas_version', 'repo_root') LIMIT 1", [], |_| Ok(()))
+        .optional();
+    Ok(matches!(marked, Ok(Some(()))))
 }
 
 /// Inserts or replaces a parsed file and its symbols. Returns the file id (kept stable on update).
@@ -386,5 +419,47 @@ mod tests {
         let store = Store::open(&db).unwrap();
         assert!(store.file_states().unwrap().is_empty());
         assert!(matches!(Store::open_read_only(&dir.path().join("none.db")), Err(StoreError::Missing(_))));
+    }
+
+    #[test]
+    fn leaves_other_programs_databases_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        // Another program's database, with table names Atlas also uses.
+        let db = dir.path().join("app.db");
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE files (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE meta (k TEXT, v TEXT);
+             INSERT INTO files(name) VALUES ('contract.pdf'); PRAGMA user_version = 3;",
+        )
+        .unwrap();
+        drop(conn);
+        assert!(matches!(Store::open(&db), Err(StoreError::Foreign(_))));
+        let conn = Connection::open(&db).unwrap();
+        let name: String = conn.query_row("SELECT name FROM files", [], |r| r.get(0)).unwrap();
+        assert_eq!(name, "contract.pdf", "the table was not dropped");
+        let mode: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+        assert_eq!(mode, "delete", "not even the journal mode was changed");
+        drop(conn);
+
+        // An index written before the application id existed is recognised by its meta table, rebuilt
+        // and marked.
+        let old = dir.path().join("old.db");
+        let conn = Connection::open(&old).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             INSERT INTO meta VALUES ('atlas_version', '0.1.0'); PRAGMA user_version = 4;",
+        )
+        .unwrap();
+        drop(conn);
+        let store = Store::open(&old).unwrap();
+        let app: i32 = store.conn().query_row("PRAGMA application_id", [], |r| r.get(0)).unwrap();
+        assert_eq!(app, APPLICATION_ID);
+        drop(store);
+        assert!(Store::open(&old).is_ok(), "a marked index opens again");
+
+        // An empty file is a new database.
+        let empty = dir.path().join("empty.db");
+        std::fs::write(&empty, b"").unwrap();
+        assert!(Store::open(&empty).is_ok());
     }
 }
