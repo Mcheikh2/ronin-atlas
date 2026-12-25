@@ -476,6 +476,9 @@ export async function mapView(ov: Overview, params: URLSearchParams): Promise<Vi
           h("a", { href: `#/impact/${f.id}` }, "Change impact"),
         ),
       );
+      // Files are selected on the map, so bring the box, last in the margin, into view. Only the
+      // margin scrolls (it is its own scroll box on wide screens); the page stays where it is.
+      requestAnimationFrame(() => margin.scrollTo({ top: margin.scrollHeight }));
     }
     schedule();
   }

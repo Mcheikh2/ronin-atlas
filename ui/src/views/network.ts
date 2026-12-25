@@ -7,6 +7,9 @@ import { basename, factsTable, fmt, h, LANG_NAMES, plural, type View, wrapPath }
 import { focusNode, INK, INK_HAIR, INK_MUTED, layout, makeRenderer, OXIDE, seedPositions } from "../graphkit";
 
 const positions = new Map<string, { x: number; y: number }>();
+// A hub's neighbours all get labels only when there are few of them; past this, forcing every
+// label piles hundreds on top of each other, and sigma's own label grid picks a readable set.
+const LABEL_ALL_NEIGHBOURS = 30;
 
 export async function networkView(ov: Overview, params: URLSearchParams): Promise<View> {
   const fg = await api.files();
@@ -97,7 +100,7 @@ export async function networkView(ov: Overview, params: URLSearchParams): Promis
               res.label = "";
               res.zIndex = 0;
             }
-            if (focus && (node === focus || neighbours.has(node))) res.forceLabel = true;
+            if (focus && (node === focus || (neighbours.size <= LABEL_ALL_NEIGHBOURS && neighbours.has(node)))) res.forceLabel = true;
             if (node === selected) res.highlighted = true;
             return res;
           },
@@ -139,7 +142,7 @@ export async function networkView(ov: Overview, params: URLSearchParams): Promis
     setFocus(selected);
     renderer.refresh({ skipIndexation: true });
   });
-  renderer.on("clickNode", ({ node }) => select(node));
+  renderer.on("clickNode", ({ node }) => select(node, true));
   renderer.on("doubleClickNode", ({ node, event }) => {
     event.preventSigmaDefault();
     location.hash = `#/file/${node}`;
@@ -147,7 +150,9 @@ export async function networkView(ov: Overview, params: URLSearchParams): Promis
   renderer.on("clickStage", () => select(null));
 
   const selBox = h("section", { "aria-live": "polite" });
-  function select(node: string | null) {
+  /** `reveal` scrolls the margin (its own scroll box on wide screens, never the page) down to
+   * the box, for a selection made on the graph; a click in the list leaves the list in place. */
+  function select(node: string | null, reveal = false) {
     selected = node;
     setFocus(node);
     renderer.refresh({ skipIndexation: true });
@@ -155,6 +160,7 @@ export async function networkView(ov: Overview, params: URLSearchParams): Promis
     if (!node) return;
     const f = byId.get(Number(node));
     if (!f) return;
+    if (reveal) requestAnimationFrame(() => margin.scrollTo({ top: margin.scrollHeight }));
     selBox.append(
       h("h2", {}, "Selected file"),
       h("p", { class: "mono", style: "margin:0 0 8px" }, wrapPath(f.path)),
@@ -256,7 +262,7 @@ export async function networkView(ov: Overview, params: URLSearchParams): Promis
   );
   const focus = params.get("file");
   if (focus && g.hasNode(focus)) {
-    select(focus);
+    select(focus, true);
     setTimeout(() => focusNode(renderer, focus), 60);
   }
   return { plate, margin, dispose: () => renderer.kill() };

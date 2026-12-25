@@ -123,6 +123,22 @@ function symbolsTable(d: FileDetail): HTMLElement {
   );
 }
 
+// Call-graph labels: sizes in the chart's own units, and the room each column has before it
+// meets the left edge, the links to the next column, or the right edge.
+const LABEL_PX = 12.5;
+const FILE_PX = 10.5;
+const ROOM = [218, 196, 236];
+
+/** Shortens a label to its column's room, cutting the file name first and then the symbol.
+ * Plex Mono advances 0.6 em a character. */
+function fitLabel(name: string, where: string, room: number): [string, string] {
+  const nameW = LABEL_PX * 0.6;
+  const whereW = FILE_PX * 0.6;
+  const cut = (t: string, n: number) => (t.length <= n ? t : `${t.slice(0, Math.max(1, n - 1))}\u2026`);
+  const file = cut(where, Math.min(where.length, Math.max(12, Math.floor((room - name.length * nameW) / whereW))));
+  return [cut(name, Math.floor((room - file.length * whereW) / nameW)), file];
+}
+
 /** Three columns: who calls into this file, its own symbols, what it calls elsewhere. */
 function callGraph(sg: SymbolGraph): HTMLElement {
   const wrap = h("div", { style: "margin-top:26px" }, h("h2", {}, "Calls"));
@@ -153,12 +169,16 @@ function callGraph(sg: SymbolGraph): HTMLElement {
     const x = colX[col];
     pos.set(n.key, { x, y, side: col });
     const short = n.ord < 0 ? n.name : `${n.container && !n.local ? `${n.container}.` : ""}${n.name}`;
-    const where = n.local ? "" : `  ${n.path.split("/").pop()}`;
+    const where = n.local || col === 1 ? "" : `  ${n.path.split("/").pop()}`;
+    const [name, file] = fitLabel(short, where, ROOM[col]);
     const g = s("g", {});
     g.append(s("circle", { cx: col === 0 ? x + 220 : x - 6, cy: y - 4, r: 2.6, fill: n.dead ? "none" : n.complexity >= HOT ? "#a2381f" : "#1c1a16", stroke: "#1c1a16" }));
-    const t = s("text", { x: col === 0 ? x + 212 : x, y, "font-size": 11.5, class: "mono", "text-anchor": col === 0 ? "end" : "start", fill: "#1c1a16" }, short.length > 30 ? `${short.slice(0, 29)}\u2026` : short);
-    if (where && col !== 1) t.append(s("tspan", { fill: "#625a4c", "font-size": 10.5 }, where.length > 26 ? `${where.slice(0, 25)}\u2026` : where));
+    // The size is set inline: the .mono class would otherwise override a font-size attribute,
+    // and fitLabel's arithmetic needs the size that is drawn.
+    const t = s("text", { x: col === 0 ? x + 212 : x, y, class: "mono", style: `font-size:${LABEL_PX}px;letter-spacing:0`, "text-anchor": col === 0 ? "end" : "start", fill: "#1c1a16" }, name);
+    if (file) t.append(s("tspan", { fill: "#625a4c", "font-size": FILE_PX }, file));
     const a = s("a", { href: `#/file/${n.file_id}` });
+    if (name !== short || file !== where) a.append(s("title", {}, n.local ? short : `${short} in ${n.path}`));
     a.append(t);
     g.append(a);
     svg.append(g);
