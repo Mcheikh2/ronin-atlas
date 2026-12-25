@@ -210,6 +210,8 @@ pub struct StoredFile {
 
 pub struct Store {
     conn: Connection,
+    /// Opened by `Store::open`: the index goes back to rollback-journal mode when this is dropped.
+    writer: bool,
 }
 
 impl Store {
@@ -223,6 +225,9 @@ impl Store {
         if !is_atlas_or_empty(&conn)? {
             return Err(StoreError::Foreign(path.display().to_string()));
         }
+        // From here on, an early return drops the store, which restores the journal mode.
+        let store = Store { conn, writer: true };
+        let conn = &store.conn;
         conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;")?;
         let version: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version != SCHEMA_VERSION {
@@ -234,7 +239,7 @@ impl Store {
         conn.execute_batch(&format!(
             "PRAGMA user_version = {SCHEMA_VERSION}; PRAGMA application_id = {APPLICATION_ID};"
         ))?;
-        Ok(Store { conn })
+        Ok(store)
     }
 
     /// Opens an existing index read-only (the server and `atlas query`).
@@ -248,7 +253,7 @@ impl Store {
         if version != SCHEMA_VERSION {
             return Err(StoreError::Version(path.display().to_string(), version, SCHEMA_VERSION));
         }
-        Ok(Store { conn })
+        Ok(Store { conn, writer: false })
     }
 
     pub fn conn(&self) -> &Connection {
@@ -296,6 +301,21 @@ impl Store {
                 Ok(StoredFile { id, path, lang, facts })
             })
             .collect()
+    }
+}
+
+/// An index is in WAL mode while it is written, so the server and `atlas query` can read it at the
+/// same time. Left in WAL mode, every later read-only connection creates `-wal` and `-shm` files
+/// that it cannot remove, and they stayed next to the index after `atlas index` (whose report reads
+/// the index again), `atlas query` and `atlas serve` had exited. So the writer leaves the index in
+/// rollback-journal mode, and the next writer switches to WAL again. Best effort, without waiting:
+/// if another connection has the index open at this moment, it stays in WAL mode, which is harmless.
+impl Drop for Store {
+    fn drop(&mut self) {
+        if self.writer {
+            let _ = self.conn.busy_timeout(std::time::Duration::ZERO);
+            let _ = self.conn.query_row("PRAGMA journal_mode = DELETE", [], |r| r.get::<_, String>(0));
+        }
     }
 }
 
@@ -461,5 +481,38 @@ mod tests {
         let empty = dir.path().join("empty.db");
         std::fs::write(&empty, b"").unwrap();
         assert!(Store::open(&empty).is_ok());
+    }
+
+    #[test]
+    fn readers_leave_no_wal_files_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("atlas.db");
+        let side = |ext: &str| dir.path().join(format!("atlas.db-{ext}"));
+        let mode = |s: &Store| -> String { s.conn().query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap() };
+
+        let store = Store::open(&db).unwrap();
+        store.set_meta("repo_name", "demo").unwrap();
+        assert_eq!(mode(&store), "wal", "WAL while writing, so readers are not blocked");
+        let reader = Store::open_read_only(&db).unwrap();
+        assert_eq!(reader.meta("repo_name").unwrap().as_deref(), Some("demo"));
+        drop(reader);
+        drop(store);
+
+        // The writer is gone: a reader (the report of `atlas index`, `atlas query`, the server)
+        // creates nothing next to the index. With the index left in WAL mode it created both files.
+        let reader = Store::open_read_only(&db).unwrap();
+        assert_eq!(reader.meta("repo_name").unwrap().as_deref(), Some("demo"));
+        assert_eq!(mode(&reader), "delete");
+        drop(reader);
+        assert!(!side("wal").exists(), "a reader left atlas.db-wal");
+        assert!(!side("shm").exists(), "a reader left atlas.db-shm");
+
+        // The next writer is in WAL mode again, and an index it cannot switch back (another
+        // connection still open) stays readable.
+        let store = Store::open(&db).unwrap();
+        assert_eq!(mode(&store), "wal");
+        let reader = Store::open_read_only(&db).unwrap();
+        drop(store);
+        assert_eq!(reader.meta("repo_name").unwrap().as_deref(), Some("demo"));
     }
 }
