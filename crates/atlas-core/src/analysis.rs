@@ -192,8 +192,9 @@ fn is_rust_root(path: &str) -> bool {
 }
 
 /// Symbols with no resolved reference, no import binding and no use of their name anywhere outside
-/// their own body. Tests, entry points, decorated functions, trait implementations, default exports
-/// and the public API of entry files (`lib.rs`, `index.ts`, `__init__.py`) are exempt.
+/// their own body. Tests, entry points, decorated functions, trait implementations, default exports,
+/// methods of object literals, ambient declarations (`declare global`, `.d.ts` files) and the public
+/// API of entry files (`lib.rs`, `index.ts`, `__init__.py`) are exempt.
 fn dead_symbols(layout: &Layout, facts: &[&FileFacts], linked: &Linked) -> Vec<DeadSymbol> {
     let mut referenced: HashSet<SymRef> = linked.imported.clone();
     for e in &linked.symbol_edges {
@@ -208,11 +209,15 @@ fn dead_symbols(layout: &Layout, facts: &[&FileFacts], linked: &Linked) -> Vec<D
             users.entry(name.as_str()).or_default().push((fi as u32, *caller));
         }
     }
-    let exempt = flags::TEST | flags::ENTRY | flags::DECORATED | flags::TRAIT_IMPL | flags::DEFAULT_EXPORT;
+    let exempt = flags::TEST | flags::ENTRY | flags::DECORATED | flags::TRAIT_IMPL | flags::DEFAULT_EXPORT | flags::AMBIENT | flags::OBJECT_MEMBER;
     let mut out = Vec::new();
     for (fi, f) in facts.iter().enumerate() {
         let fi = fi as u32;
         let path = layout.path(fi);
+        // Declaration files describe code that lives elsewhere; nothing in them runs.
+        if [".d.ts", ".d.mts", ".d.cts"].iter().any(|ext| path.ends_with(ext)) {
+            continue;
+        }
         let api_file = match f.lang {
             Lang::Rust => is_rust_root(path),
             Lang::Go => false,

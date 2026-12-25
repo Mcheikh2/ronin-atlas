@@ -146,7 +146,7 @@ enum Q {
         #[arg(long, default_value_t = 20)]
         limit: usize,
     },
-    /// Commits, churn and new files per month or week.
+    /// Commits, churn and new files per month or per week (weeks are labelled by their Monday).
     Timeline {
         #[arg(long, default_value = "month", value_parser = ["month", "week"])]
         bucket: String,

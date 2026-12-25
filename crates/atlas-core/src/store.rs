@@ -11,8 +11,9 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
 use crate::lang::Lang;
 use crate::model::FileFacts;
 
-/// Bumped whenever a table or the meaning of a column changes.
-pub const SCHEMA_VERSION: i32 = 2;
+/// Bumped whenever a table or the meaning of a column changes, and whenever extraction changes what
+/// it records (the stored facts of unchanged files are reused, so they must come from the same rules).
+pub const SCHEMA_VERSION: i32 = 3;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);

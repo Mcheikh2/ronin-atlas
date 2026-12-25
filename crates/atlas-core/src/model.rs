@@ -83,6 +83,11 @@ pub mod flags {
     pub const ENTRY: u32 = 8;
     /// The default export of an ECMAScript module.
     pub const DEFAULT_EXPORT: u32 = 16;
+    /// Declared for the compiler: inside `declare global` or `declare module`, where it merges with
+    /// a declaration elsewhere (or in a `.d.ts` file).
+    pub const AMBIENT: u32 = 32;
+    /// A method of an object literal: whoever receives the object calls it by property name.
+    pub const OBJECT_MEMBER: u32 = 64;
 }
 
 /// A declaration found in a file.

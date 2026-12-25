@@ -171,9 +171,17 @@ fn rust_fixture() {
             edge("src/lib.rs", "src/util.rs"),
             edge("src/graph.rs", "src/parse.rs"),
             edge("src/parse.rs", "src/graph.rs"),
+            edge("src/parse.rs", "src/util.rs"),
         ])
     );
     assert_eq!(cycles(&store), set(&[cycle(true, &["src/graph.rs", "src/parse.rs"])]));
+    // Only the two edges inside the cycle are cycle edges; parse.rs -> util.rs leaves it.
+    let g = query::file_graph(&store).unwrap();
+    let path = |id: i64| g.nodes.iter().find(|n| n.id == id).unwrap().path.clone();
+    let mut in_cycle: Vec<(String, String)> = g.edges.iter().filter(|e| e.cycle).map(|e| (path(e.s), path(e.t))).collect();
+    in_cycle.sort();
+    assert_eq!(in_cycle, vec![("src/graph.rs".to_string(), "src/parse.rs".to_string()), ("src/parse.rs".to_string(), "src/graph.rs".to_string())]);
+    assert_eq!(g.edges.iter().filter(|e| e.cycle_all).count(), 2);
     // `run` is public API of lib.rs, `default` implements a trait and `parses_nothing` is a test:
     // none of them is a candidate.
     assert_eq!(
@@ -237,4 +245,27 @@ fn overview_hotspots_search() {
     // LIKE wildcards in the query are matched literally.
     assert!(query::search(&store, "%", 10).unwrap().files.is_empty());
     assert!(query::search(&store, "   ", 10).unwrap().symbols.is_empty());
+}
+
+/// Declaration files, `declare global` blocks and methods of object literals are reached by the
+/// compiler or by whoever receives the object: none of them is a dead-code candidate.
+#[test]
+fn declarations_and_object_methods_are_not_dead() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("decl");
+    let write = |p: &str, body: &str| {
+        let f = repo.join(p);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, body).unwrap();
+    };
+    write("src/global.d.ts", "interface Clipboard { extra: number }\ndeclare const VERSION: string;\n");
+    write("src/env.ts", "declare global {\n  interface Window { atlas: number }\n}\nexport const env = 1;\n");
+    write("src/plugin.ts", "export const plugin = {\n  name: \"p\",\n  transform(code: string) {\n    return code;\n  },\n};\n");
+    write("src/dead.ts", "function unused(): number {\n  return 1;\n}\nexport const used = 2;\n");
+    write("src/main.ts", "import { env } from \"./env\";\nimport { plugin } from \"./plugin\";\nimport { used } from \"./dead\";\nconsole.log(env, plugin, used);\n");
+    let db = dir.path().join("atlas.db");
+    let report = atlas_core::index::index_repository(&repo, &db, &no_git()).unwrap();
+    assert_eq!(report.files, 5);
+    let store = atlas_core::store::Store::open_read_only(&db).unwrap();
+    assert_eq!(dead(&store), set(&[d("src/dead.ts", "unused", "high")]));
 }

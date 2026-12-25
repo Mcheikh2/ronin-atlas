@@ -206,8 +206,23 @@ fn named(w: &mut Walker<'_>, node: Node<'_>, kind: SymbolKind) {
         None if default => "default",
         None => return,
     };
-    let flags = if default { flags::DEFAULT_EXPORT } else { 0 };
-    w.add_symbol(node, name, kind, exported, flags);
+    let mut f = if default { flags::DEFAULT_EXPORT } else { 0 };
+    if within(node, "ambient_declaration") {
+        f |= flags::AMBIENT;
+    }
+    w.add_symbol(node, name, kind, exported, f);
+}
+
+/// Whether an ancestor of `node` is of `kind`.
+fn within(node: Node<'_>, kind: &str) -> bool {
+    let mut p = node.parent();
+    while let Some(n) = p {
+        if n.kind() == kind {
+            return true;
+        }
+        p = n.parent();
+    }
+    false
 }
 
 fn method(w: &mut Walker<'_>, node: Node<'_>) {
@@ -218,6 +233,12 @@ fn method(w: &mut Walker<'_>, node: Node<'_>) {
     }
     if has_token(node, "decorator") || child_of_kind(node, "decorator").is_some() {
         f |= flags::DECORATED;
+    }
+    if node.parent().is_some_and(|p| p.kind() == "object") {
+        f |= flags::OBJECT_MEMBER;
+    }
+    if within(node, "ambient_declaration") {
+        f |= flags::AMBIENT;
     }
     w.add_symbol(node, name, SymbolKind::Method, false, f);
 }

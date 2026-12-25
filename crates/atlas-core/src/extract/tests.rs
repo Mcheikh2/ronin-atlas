@@ -312,3 +312,29 @@ export const el = <C />;
     let js = facts(Lang::JavaScript, "x.js", "import { F } from \"./f\";\nexport const y = 1;\n");
     assert!(!js.imports[0].elided);
 }
+
+#[test]
+fn ambient_and_object_members_are_flagged() {
+    let src = r#"declare global {
+  interface Window { atlas: number }
+}
+declare module "csstype" {
+  interface Properties { gap?: string }
+}
+export default defineConfig({
+  build() { return 1; },
+});
+class Panel {
+  draw() {}
+}
+interface Local { a: number }
+"#;
+    let f = facts(Lang::TypeScript, "src/env.ts", src);
+    assert!(sym(&f, "Window").has(flags::AMBIENT));
+    assert!(sym(&f, "Properties").has(flags::AMBIENT));
+    let build = sym(&f, "build");
+    assert!(build.has(flags::OBJECT_MEMBER) && !build.has(flags::AMBIENT));
+    let draw = sym(&f, "draw");
+    assert!(!draw.has(flags::OBJECT_MEMBER) && !draw.has(flags::AMBIENT));
+    assert!(!sym(&f, "Local").has(flags::AMBIENT));
+}

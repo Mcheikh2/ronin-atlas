@@ -252,8 +252,8 @@ pub fn file_graph(store: &Store) -> Result<FileGraph> {
     let nodes = files(store)?;
     let mut stmt = store.conn().prepare(
         "SELECT e.src, e.dst, e.imports, e.type_only, e.calls,
-                (ma.cycle_runtime IS NOT NULL AND ma.cycle_runtime = mb.cycle_runtime),
-                (ma.cycle_all IS NOT NULL AND ma.cycle_all = mb.cycle_all)
+                IFNULL(ma.cycle_runtime = mb.cycle_runtime, 0),
+                IFNULL(ma.cycle_all = mb.cycle_all, 0)
          FROM file_edges e JOIN file_metrics ma ON ma.file_id = e.src JOIN file_metrics mb ON mb.file_id = e.dst",
     )?;
     let edges = stmt
@@ -734,27 +734,84 @@ pub struct Timeline {
     pub boundary_ts: Option<i64>,
 }
 
-/// The folder a path belongs to for evolution charts: the first segment, or the first two when the
-/// repository keeps everything under one or two top folders (`src/`, `packages/`).
-fn area_of(path: &str, depth: usize) -> String {
-    let parts: Vec<&str> = path.split('/').collect();
-    if parts.len() <= 1 {
-        return "(root)".into();
+/// Folders for the evolution strata: the top folders, with the one holding most of the change split
+/// into its subfolders until no folder holds more than half of it (`packages/` becomes
+/// `packages/core`, `packages/ui`, ...). Files directly in a split folder stay with its name.
+fn choose_areas(churn_by_path: &HashMap<&str, i64>) -> Vec<String> {
+    let total: i64 = churn_by_path.values().sum();
+    let top = |p: &str| p.split_once('/').map_or_else(|| "(root)".to_string(), |(a, _)| a.to_string());
+    let mut areas: Vec<String> = churn_by_path.keys().map(|p| top(p)).collect::<HashSet<_>>().into_iter().collect();
+    for _ in 0..12 {
+        let (big, big_churn) = {
+            let mut per: HashMap<&str, i64> = HashMap::new();
+            for (p, c) in churn_by_path {
+                *per.entry(area_of(p, &areas)).or_default() += c;
+            }
+            match per.into_iter().max_by(|x, y| x.1.cmp(&y.1).then(y.0.cmp(x.0))) {
+                Some((a, c)) => (a.to_string(), c),
+                None => break,
+            }
+        };
+        if total == 0 || big_churn * 2 <= total || big == "(root)" {
+            break;
+        }
+        // The subfolders, one level down, of the files that fall in `big`.
+        let prefix = format!("{big}/");
+        let mut subs: HashSet<String> = HashSet::new();
+        let mut direct = false;
+        for p in churn_by_path.keys() {
+            if area_of(p, &areas) != big {
+                continue;
+            }
+            let Some(rest) = p.strip_prefix(&prefix) else { continue };
+            match rest.split_once('/') {
+                Some((d, _)) => {
+                    subs.insert(format!("{prefix}{d}"));
+                }
+                None => direct = true,
+            }
+        }
+        if subs.is_empty() {
+            break;
+        }
+        if !direct {
+            areas.retain(|a| a != &big);
+        }
+        areas.extend(subs);
+        if areas.len() > 40 {
+            break;
+        }
     }
-    parts[..depth.min(parts.len() - 1)].join("/")
+    areas.sort();
+    areas
+}
+
+/// Whether `path` lies in area `area` (and not in a deeper area chosen beside it: see `area_of`).
+fn area_in(path: &str, area: &str) -> bool {
+    if area == "(root)" {
+        return !path.contains('/');
+    }
+    path.strip_prefix(area).is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// The deepest chosen area containing `path`.
+fn area_of<'a>(path: &str, areas: &'a [String]) -> &'a str {
+    areas.iter().filter(|a| area_in(path, a)).max_by_key(|a| a.len()).map_or("(root)", |a| a.as_str())
 }
 
 pub fn timeline(store: &Store, bucket: &str) -> Result<Timeline> {
     let c = store.conn();
-    let fmt = if bucket == "week" { "%Y-W%W" } else { "%Y-%m" };
     let bucket = if bucket == "week" { "week" } else { "month" };
+    // Weeks are labelled by their Monday, so a week never splits at the turn of a year.
+    let label = |col: &str| {
+        if bucket == "week" { format!("date({col}, 'unixepoch', '-6 days', 'weekday 1')") } else { format!("strftime('%Y-%m', {col}, 'unixepoch')") }
+    };
     let indexed: HashSet<String> = files(store)?.into_iter().map(|f| f.path).collect();
-    let tops: HashSet<&str> = indexed.iter().filter_map(|p| p.split_once('/').map(|(a, _)| a)).collect();
-    let depth = if tops.len() <= 2 { 2 } else { 1 };
 
     let mut stmt = c.prepare(&format!(
-        "SELECT strftime('{fmt}', ts, 'unixepoch') b, MIN(ts), COUNT(*), COUNT(DISTINCT author), SUM(added), SUM(deleted)
-         FROM commits WHERE boundary = 0 GROUP BY b ORDER BY b"
+        "SELECT {} b, MIN(ts), COUNT(*), COUNT(DISTINCT author), SUM(added), SUM(deleted)
+         FROM commits WHERE boundary = 0 GROUP BY b ORDER BY b",
+        label("ts")
     ))?;
     let mut periods: Vec<Period> = stmt
         .query_map([], |r| {
@@ -764,23 +821,33 @@ pub fn timeline(store: &Store, bucket: &str) -> Result<Timeline> {
     let index_of: HashMap<String, usize> = periods.iter().enumerate().map(|(i, p)| (p.label.clone(), i)).collect();
 
     let mut stmt = c.prepare(&format!(
-        "SELECT strftime('{fmt}', m.ts, 'unixepoch') b, ch.path, ch.added + ch.deleted FROM changes ch JOIN commits m ON m.id = ch.commit_id"
+        "SELECT {} b, ch.path, ch.added + ch.deleted FROM changes ch JOIN commits m ON m.id = ch.commit_id",
+        label("m.ts")
     ))?;
     let mut touched: Vec<HashSet<String>> = vec![HashSet::new(); periods.len()];
-    let mut area_churn: HashMap<String, Vec<i64>> = HashMap::new();
+    let mut changes: Vec<(usize, String, i64)> = Vec::new();
     for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))? {
         let (b, path, churn) = row?;
         let Some(&i) = index_of.get(&b) else { continue };
         touched[i].insert(path.clone());
         if indexed.contains(&path) {
-            let series = area_churn.entry(area_of(&path, depth)).or_insert_with(|| vec![0; periods.len()]);
-            series[i] += churn;
+            changes.push((i, path, churn));
         }
+    }
+    let mut by_path: HashMap<&str, i64> = HashMap::new();
+    for (_, path, churn) in &changes {
+        *by_path.entry(path.as_str()).or_default() += churn;
+    }
+    let chosen = choose_areas(&by_path);
+    let mut area_churn: HashMap<String, Vec<i64>> = HashMap::new();
+    for (i, path, churn) in &changes {
+        let series = area_churn.entry(area_of(path, &chosen).to_string()).or_insert_with(|| vec![0; periods.len()]);
+        series[*i] += churn;
     }
     for (i, t) in touched.into_iter().enumerate() {
         periods[i].files_touched = t.len() as i64;
     }
-    let mut stmt = c.prepare(&format!("SELECT strftime('{fmt}', first_ts, 'unixepoch'), path FROM file_history"))?;
+    let mut stmt = c.prepare(&format!("SELECT {}, path FROM file_history", label("first_ts")))?;
     for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
         let (b, path) = row?;
         if let (Some(&i), true) = (index_of.get(&b), indexed.contains(&path)) {
@@ -1114,14 +1181,29 @@ pub fn unresolved(store: &Store, limit: usize) -> Result<Vec<UnresolvedImport>> 
 
 #[cfg(test)]
 mod tests {
-    use super::{area_of, like_pattern};
+    use std::collections::HashMap;
+
+    use super::{area_in, area_of, choose_areas, like_pattern};
 
     #[test]
     fn helpers() {
-        assert_eq!(area_of("src/a/b.ts", 1), "src");
-        assert_eq!(area_of("src/a/b.ts", 2), "src/a");
-        assert_eq!(area_of("src/b.ts", 2), "src");
-        assert_eq!(area_of("README.ts", 1), "(root)");
+        let areas = vec!["(root)".to_string(), "src".to_string(), "src/a".to_string()];
+        assert_eq!(area_of("src/a/b.ts", &areas), "src/a");
+        assert_eq!(area_of("src/b.ts", &areas), "src");
+        assert_eq!(area_of("README.ts", &areas), "(root)");
+        assert!(!area_in("srcx/b.ts", "src"));
         assert_eq!(like_pattern("a_b%"), "%a\\_b\\%%");
+    }
+
+    #[test]
+    fn the_dominant_folder_is_split() {
+        let churn: HashMap<&str, i64> = HashMap::from([("packages/core/a.ts", 70), ("packages/ui/b.ts", 20), ("packages/x.ts", 1), ("docs/c.ts", 9)]);
+        assert_eq!(choose_areas(&churn), vec!["docs", "packages", "packages/core", "packages/ui"]);
+        // Nothing dominates: the top folders stay.
+        let even: HashMap<&str, i64> = HashMap::from([("a/x/1.ts", 40), ("b/2.ts", 35), ("c/3.ts", 25)]);
+        assert_eq!(choose_areas(&even), vec!["a", "b", "c"]);
+        // A chain of single folders is followed down.
+        let chain: HashMap<&str, i64> = HashMap::from([("src/lib/core/a.ts", 5), ("src/lib/core/b.ts", 5), ("src/lib/ui/c.ts", 1)]);
+        assert_eq!(choose_areas(&chain), vec!["src/lib/core", "src/lib/ui"]);
     }
 }

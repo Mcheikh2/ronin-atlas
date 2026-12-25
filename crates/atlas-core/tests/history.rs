@@ -112,6 +112,11 @@ fn history_follows_renames_and_updates_incrementally() {
     assert_eq!(t.periods[0].files_first_seen, 4);
     assert_eq!(t.periods[0].commits, 2);
     assert_eq!(t.boundary_ts, None);
+    // Weeks are labelled by their Monday.
+    let t = query::timeline(&store, "week").unwrap();
+    let labels: Vec<&str> = t.periods.iter().map(|p| p.label.as_str()).collect();
+    assert_eq!(labels, vec!["2024-01-08", "2024-01-15", "2024-02-05", "2024-02-19", "2024-03-04", "2024-04-08"]);
+    assert_eq!(t.areas.iter().map(|a| a.churn.len()).collect::<Vec<_>>(), vec![6]);
 
     let hs = query::hotspots(&store, 10).unwrap();
     assert!(hs.has_history);
