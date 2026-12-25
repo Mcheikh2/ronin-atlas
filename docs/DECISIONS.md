@@ -268,7 +268,11 @@ These were made by the reviewer, not the original builder; VERIFICATION.md has t
 - **A release is built from a commit.** `scripts/release.mjs` refuses a dirty working tree, exports
   HEAD with `git archive`, builds the UI and the binary in that copy, and maps the Cargo home and the
   copy to `/cargo` and `/atlas` with `--remap-path-prefix`. The 0.1.0 executable carried the builder's
-  Cargo registry path, user name included, 369 times (panic locations of dependencies). The script
+  Cargo registry path, user name included, 377 times: 369 UTF-8 strings from the Rust code (source
+  file names kept for panic messages) and 8 UTF-16 strings from tree-sitter's C code (`__FILE__` in its
+  assert messages; the `cc` crate compiles it without `NDEBUG`). `--remap-path-prefix` removes the
+  first kind; MSVC's undocumented `/d1trimfile:` option, passed in `CFLAGS`, cuts the Cargo home off
+  the second. Defining `NDEBUG` instead would have changed what the C code does. The script
   then checks `--version`, scans the binary for the home folder, the Cargo home and the repository
   path, writes the zip with every entry stamped with the commit time, extracts it again with the
   system's tool and compares the bytes. The zip is written by the script itself (Node's deflate and

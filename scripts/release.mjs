@@ -8,7 +8,8 @@
 //    comes along, and checks that the declared rust-version is not below any locked dependency's.
 // 3. Builds the UI there (`npm ci`, `npm run build`) and checks that THIRD_PARTY_NOTICES.md is current.
 // 4. Builds `atlas` with `cargo build --release --locked`, mapping the Cargo home and the source copy
-//    to /cargo and /atlas so that no path of the build machine ends up in the binary, and checks that.
+//    to /cargo and /atlas (and trimming the Cargo home from the C code's __FILE__) so that no path of
+//    the build machine ends up in the binary, and checks that.
 // 5. Writes <dir>/atlas-<version>-<platform>.zip (the binary, LICENSE, THIRD_PARTY_NOTICES.md and a
 //    README made from packaging/README.md, all stamped with the commit time), SHA256SUMS.txt and
 //    BUILD.txt.
@@ -163,7 +164,14 @@ step("building atlas (cargo build --release --locked -p atlas-cli)");
 const cargoHome = process.env.CARGO_HOME || path.join(os.homedir(), ".cargo");
 const target = path.join(work, "target");
 const rustflags = [`--remap-path-prefix=${cargoHome}=/cargo`, `--remap-path-prefix=${src}=/atlas`];
-run("cargo", ["build", "--release", "--locked", "-p", "atlas-cli"], { cwd: src, env: { CARGO_TARGET_DIR: target, CARGO_ENCODED_RUSTFLAGS: rustflags.join("\x1f") } });
+// The C code of the crates (tree-sitter, its grammars, SQLite) is compiled by the `cc` crate, which
+// reads CFLAGS. tree-sitter's assert() messages carry __FILE__, a path in the Cargo home: MSVC's
+// /d1trimfile: (undocumented, as used for reproducible builds) cuts that prefix off; gcc and clang
+// have -ffile-prefix-map.
+const trim = win ? `/d1trimfile:${cargoHome}\\` : `-ffile-prefix-map=${cargoHome}=/cargo`;
+const cflags = [process.env.CFLAGS, trim].filter(Boolean).join(" ");
+const buildEnv = { CARGO_TARGET_DIR: target, CARGO_ENCODED_RUSTFLAGS: rustflags.join("\x1f"), CFLAGS: cflags };
+run("cargo", ["build", "--release", "--locked", "-p", "atlas-cli"], { cwd: src, env: buildEnv });
 const exe = path.join(target, "release", exeName);
 const rustc = run("rustc", ["-vV"], { capture: true }).stdout;
 const toolchain = `${rustc.split("\n")[0]}; ${run("cargo", ["-V"], { capture: true }).stdout.trim()}; host ${rustc.match(/^host: (.+)$/m)?.[1]}`;
@@ -330,6 +338,7 @@ const build = [
   `  node scripts/third-party.mjs --check   (${notices})`,
   "  cargo build --release --locked -p atlas-cli",
   "      CARGO_ENCODED_RUSTFLAGS: --remap-path-prefix=<Cargo home>=/cargo --remap-path-prefix=<source copy>=/atlas",
+  `      CFLAGS: ${win ? "/d1trimfile:<Cargo home>\\" : "-ffile-prefix-map=<Cargo home>=/cargo"}${process.env.CFLAGS ? " (after the CFLAGS already set)" : ""}`,
   `      ${toolchain}`,
   `  ${win ? "Expand-Archive (PowerShell)" : "unzip"} of the archive into target/release-work/unzipped`,
   "",
