@@ -1,0 +1,9 @@
+{
+  // Path aliases used by the app (comments and trailing commas are deliberate: tsconfig is JSONC).
+  "compilerOptions": {
+    "target": "ES2022",
+    "jsx": "react-jsx",
+    "baseUrl": ".",
+    "paths": { "@/*": ["src/*"], },
+  },
+}
