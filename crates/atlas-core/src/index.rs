@@ -144,8 +144,16 @@ impl Timer {
 
 enum Work {
     Unchanged,
-    Rehashed { id: i64 },
-    Parse { content: String, hash: String },
+    Rehashed {
+        id: i64,
+    },
+    Parse {
+        content: String,
+        hash: String,
+    },
+    /// The file was found but could not be read (locked, permissions): reported as failed, and the
+    /// stored facts, if any, are kept, so the next run tries again.
+    Unreadable(String),
 }
 
 /// Indexes `repo` into the database at `db`.
@@ -179,7 +187,12 @@ fn run(repo: &Path, db: &Path, opts: &IndexOptions) -> Result<IndexReport, Index
                     }
                 }
             }
-            let bytes = std::fs::read(repo.join(&f.path)).unwrap_or_default();
+            // Never index an unreadable file as empty: with its stat stored, the next run would take
+            // the empty facts as current and keep them until the file changes again.
+            let bytes = match std::fs::read(repo.join(&f.path)) {
+                Ok(b) => b,
+                Err(e) => return (f.clone(), Work::Unreadable(e.to_string())),
+            };
             let hash = hash_bytes(&bytes);
             if !opts.full {
                 if let Some(p) = prev.filter(|p| p.hash == hash) {
@@ -227,6 +240,7 @@ fn run(repo: &Path, db: &Path, opts: &IndexOptions) -> Result<IndexReport, Index
                     store::touch_file(&tx, *id, f.size, f.mtime_ns)?;
                     n_rehashed += 1;
                 }
+                Work::Unreadable(e) => failed.push(format!("{}: could not be read: {e}", f.path)),
                 Work::Parse { .. } => {}
             }
         }

@@ -337,7 +337,7 @@ fn print_report(r: &IndexReport, o: &query::Overview) -> Result<()> {
     row(&mut w, "total", format!("{} -> {}", ms(r.total_ms), r.database))?;
     if !r.failed.is_empty() {
         writeln!(w)?;
-        writeln!(w, "  {} files could not be parsed:", r.failed.len())?;
+        writeln!(w, "  {} files could not be read or parsed:", r.failed.len())?;
         for f in r.failed.iter().take(10) {
             writeln!(w, "    {f}")?;
         }

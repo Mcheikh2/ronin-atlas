@@ -53,6 +53,72 @@ fn only_changed_files_are_parsed() {
     assert_eq!((r.parsed, r.unchanged), (13, 0));
 }
 
+/// Keeps a file unreadable while it lives, as an editor or a virus scanner holding it can.
+struct Unreadable {
+    #[cfg(windows)]
+    _held: std::fs::File,
+    #[cfg(unix)]
+    path: std::path::PathBuf,
+}
+
+/// `None` where a file cannot be made unreadable (for example for a Unix root user).
+#[cfg(windows)]
+fn hold_unreadable(path: &std::path::Path) -> Option<Unreadable> {
+    use std::os::windows::fs::OpenOptionsExt;
+    // No sharing: every other open for reading fails until this handle is closed.
+    let held = Unreadable { _held: std::fs::File::options().read(true).share_mode(0).open(path).ok()? };
+    std::fs::read(path).is_err().then_some(held)
+}
+
+#[cfg(unix)]
+fn hold_unreadable(path: &std::path::Path) -> Option<Unreadable> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o000)).ok()?;
+    let held = Unreadable { path: path.to_path_buf() };
+    std::fs::read(path).is_err().then_some(held)
+}
+
+#[cfg(not(any(windows, unix)))]
+fn hold_unreadable(_: &std::path::Path) -> Option<Unreadable> {
+    None
+}
+
+#[cfg(unix)]
+impl Drop for Unreadable {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&self.path, std::fs::Permissions::from_mode(0o644));
+    }
+}
+
+#[test]
+fn unreadable_files_are_reported_and_retried() {
+    let mut ix = index_fixture("ts-app");
+    let lazy = ix.repo.join("src/lazy.ts");
+    std::fs::write(&lazy, "export default function lazyThing() {\n  return 42;\n}\nexport const later = 1;\n").unwrap();
+    let symbols = |ix: &Indexed| -> Vec<String> {
+        let store = ix.store();
+        let id = id_of(&store, "src/lazy.ts");
+        atlas_core::query::file_detail(&store, id).unwrap().unwrap().symbols.into_iter().map(|s| s.name).collect()
+    };
+    {
+        let Some(_held) = hold_unreadable(&lazy) else {
+            eprintln!("skipped: a file held unreadable can still be read here");
+            return;
+        };
+        let r = ix.reindex();
+        assert_eq!((r.files, r.parsed), (13, 0));
+        assert_eq!(r.failed.len(), 1, "{:?}", r.failed);
+        assert!(r.failed[0].starts_with("src/lazy.ts: could not be read"), "{:?}", r.failed);
+        // The facts from before stay: the file is not indexed as an empty file.
+        assert_eq!(symbols(&ix), vec!["lazyThing"]);
+    }
+    // Readable again: the edit is picked up by the next run.
+    let r = ix.reindex();
+    assert_eq!((r.parsed, r.failed.len()), (1, 0));
+    assert_eq!(symbols(&ix), vec!["lazyThing", "later"]);
+}
+
 #[test]
 fn excluded_and_skipped_files() {
     let dir = tempfile::tempdir().unwrap();
